@@ -59,6 +59,28 @@ export interface TransportConfig {
   // Models to try, in order, when the primary exhausts its retries on a
   // rate-limit/overload/network error. See withRetry.
   fallbackModels?: readonly string[];
+  // `User-Agent: stackpilot/<version>`. Without it, Node's fetch sends
+  // `user-agent: node`, and a recording proxy cannot tell StackPilot apart from
+  // any other local client — which is why its traffic lands in the proxy's
+  // anonymous buckets instead of a per-session row. See docs/FAILURES §2.
+  userAgent?: string;
+  // Session id advertised to a recording proxy (`x-aap-session`). Lets the
+  // proxy attribute and group requests by StackPilot session rather than
+  // guessing from idle gaps: a pause splits one conversation into several
+  // sessions, and two runs inside the window merge into one.
+  sessionId?: string;
+}
+
+// Headers that let a recording proxy identify this client and group its
+// requests by session. Absent by default, so a plain run is unchanged on the
+// wire — main.ts fills them in once the session exists.
+export function attributionHeaders(
+  cfg: Pick<TransportConfig, "userAgent" | "sessionId">,
+): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (cfg.userAgent) headers["user-agent"] = cfg.userAgent;
+  if (cfg.sessionId) headers["x-aap-session"] = cfg.sessionId;
+  return headers;
 }
 
 export interface MessagesRequest {

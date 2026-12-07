@@ -129,24 +129,30 @@ that the prewarm keep-alive is still untested against a real TTL expiry.
 aap's health summary for this session reports:
 
 ```text
-"3 tool call(s) returned an error (mostly Read)"   severity: warn
+"4 tool call(s) returned an error (mostly Read)"   severity: warn
 "1 cache regeneration(s) (~11.744 excess tokens)"  severity: warn
 score: 88, status: warning
 ```
 
-**The three Read errors do not exist.** `src/parse/parse.ts:730`,
+**None of the four Read errors exist.** (This section first said three; see the
+correction below and [FAILURES_2026-12-07.md](FAILURES_2026-12-07.md) §5.) `src/parse/parse.ts:730`,
 `classifyToolError`, is a regex over the tool-result _text_, and
 `src/parse/parse.ts:711` includes `/ENOENT/`, `/EPERM/`, `/timed?[ -]?out/`.
 Every one of these fired on prose inside a file the model was reading:
 
-| Reported  | Tool call                      | Actual match                                         |
-| --------- | ------------------------------ | ---------------------------------------------------- |
-| `timeout` | `Read docs/plan/05-roadmap.md` | the word "timeout" in M1 ("timeout → deny")          |
-| `timeout` | `Read docs/KNOWN_ISSUES.md`    | "Hook runner with timeout" in the coverage table     |
-| `error`   | `Read src/config/types.ts`     | `cacheWritePerMTok` → substring `ePerM` → `/EPERM/i` |
+| Reported  | Tool call                      | Actual match                                             |
+| --------- | ------------------------------ | -------------------------------------------------------- |
+| `timeout` | `Read docs/plan/05-roadmap.md` | the word "timeout" in M1 ("timeout → deny")              |
+| `timeout` | `Read docs/KNOWN_ISSUES.md`    | "Hook runner with timeout" in the coverage table         |
+| `timeout` | `Read src/transport/stream.ts` | a code comment: `// … connection refused, timeout, etc.` |
+| `error`   | `Read src/config/types.ts`     | `cacheWritePerMTok` → substring `ePerM` → `/EPERM/i`     |
 
-All three returned their full contents and the turn continued normally. Nothing
+All four returned their full contents and the turn continued normally. Nothing
 in StackPilot failed.
+
+The fourth row was missed on the first pass because that tool result had been
+paged out of the final request body by the time this analysis ran; it is only
+visible in the profiler's own `tool_calls.error` column.
 
 Why this matters beyond one report:
 

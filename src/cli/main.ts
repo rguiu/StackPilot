@@ -31,12 +31,12 @@ import { loadMcpTools, dedupeTools } from "../mcp/connect.js";
 import type { ToolDef } from "../tools/types.js";
 import { openMemoryDb, storeSessionMeta } from "../tools/memory.js";
 import type { SessionState } from "../core/policies.js";
-import { parseArgs, versionString } from "./args.js";
+import { parseArgs, versionString, clientUserAgent } from "./args.js";
 import { listSessions, openStore, pickSession } from "./session.js";
 import type { RunDeps } from "./io.js";
 import { runHeadless, runRepl } from "./io.js";
 
-export { parseArgs, versionString } from "./args.js";
+export { parseArgs, versionString, clientUserAgent } from "./args.js";
 
 function findHaikuPricing(
   pricing: Record<string, ModelPricing>,
@@ -182,6 +182,13 @@ async function main(): Promise<void> {
     pagedOutputs: new Map(),
     readCache: new Map(),
   };
+  // Identify ourselves on the wire so a recording proxy (aap) groups this
+  // session's traffic instead of bucketing it anonymously. Node's default
+  // `user-agent: node` is invisible to the proxy's client detection, which is
+  // what made StackPilot sessions look duplicated and expensive. See
+  // docs/FAILURES_2026-12-07.md §2.
+  config.userAgent = clientUserAgent();
+  config.sessionId = resolvedStore.sessionId;
   const stream = streamWithRetry(config);
   // MCP servers are connected before the registry so their tool defs are part
   // of the very first schema block. A failed server is skipped, not fatal.

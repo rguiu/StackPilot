@@ -109,6 +109,23 @@ export function parseArgs(argv: string[]): CliArgs {
   return args;
 }
 
+// `User-Agent: stackpilot/<version>` — the wire identity recording proxies key
+// their client attribution off (see docs/FAILURES_2026-12-07.md §2). Separate
+// from versionString(): that one is human-facing and carries the commit.
+export function clientUserAgent(): string {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const root = join(here, "..", "..");
+  try {
+    const pkg = JSON.parse(
+      readFileSync(join(root, "package.json"), "utf8"),
+    ) as { version?: string };
+    if (pkg.version) return `stackpilot/${pkg.version}`;
+  } catch {
+    // fall through
+  }
+  return "stackpilot/0.0.0";
+}
+
 export function versionString(): string {
   const here = dirname(fileURLToPath(import.meta.url));
   const root = join(here, "..", "..");

@@ -8,6 +8,7 @@
 import {
   ApiError,
   assembleStream,
+  attributionHeaders,
   parseRetryAfter,
   sseData,
   withRetry,
@@ -30,6 +31,7 @@ export {
   parseRetryAfter,
   assembleStream,
   sseData,
+  attributionHeaders,
 } from "./stream.js";
 export type {
   UsageInfo,
@@ -56,6 +58,7 @@ export async function streamMessage(
       "content-type": "application/json",
       "x-api-key": cfg.apiKey,
       "anthropic-version": "2023-06-01",
+      ...attributionHeaders(cfg),
       ...(cfg.cacheTtl === "1h"
         ? { "anthropic-beta": "extended-cache-ttl-2025-04-11" }
         : {}),

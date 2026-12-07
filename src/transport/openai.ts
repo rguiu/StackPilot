@@ -9,6 +9,7 @@ import {
   MidStreamError,
   parseRetryAfter,
   sseData,
+  attributionHeaders,
   type MessagesRequest,
   type StreamResult,
   type TransportConfig,
@@ -371,6 +372,7 @@ export async function streamOpenAI(
   const headers: Record<string, string> = {
     "content-type": "application/json",
     accept: "text/event-stream",
+    ...attributionHeaders(cfg),
   };
   if (cfg.apiKey) headers.authorization = `Bearer ${cfg.apiKey}`;
 
