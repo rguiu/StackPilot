@@ -11,10 +11,13 @@ import {
   DEFAULT_CACHE_PREWARM_IDLE_MS,
   DEFAULT_COMPACT_SUMMARY_MAX_CHARS,
   DEFAULT_MAX_ITERATIONS,
+  DEFAULT_MAX_COST_USD,
   DEFAULT_MAX_TOOL_RESULT_CHARS,
   DEFAULT_SUBAGENT_MAX_ITERATIONS,
   DEFAULT_TOOL_CONTRACTION_ROUNDS,
+  DEFAULT_WARM_START_TOOLS,
   type AppConfig,
+  type McpServerSpec,
   type ModelPricing,
 } from "./types.js";
 import { configPath, resolveConfig } from "./env.js";
@@ -67,6 +70,62 @@ function parsePricing(
           `${where}.cacheWritePerMTok`,
         ),
       }),
+    };
+  }
+  return out;
+}
+
+// [mcpServers.<name>]
+// command = "npx"
+// args = ["-y", "@modelcontextprotocol/server-filesystem", "."]
+// env = { LOG_LEVEL = "error" }
+// timeoutMs = 20000
+function parseMcpServers(
+  raw: unknown,
+  path: string,
+): Record<string, McpServerSpec> {
+  if (raw === undefined) return {};
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new ConfigError(`[mcpServers] must be a table in ${path}`);
+  }
+  const out: Record<string, McpServerSpec> = {};
+  for (const [name, value] of Object.entries(raw)) {
+    const where = `[mcpServers.${name}]`;
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      throw new ConfigError(`${where} must be a table`);
+    }
+    const s = value as Record<string, unknown>;
+    if (typeof s.command !== "string" || s.command.length === 0) {
+      throw new ConfigError(`${where}.command must be a non-empty string`);
+    }
+    if (
+      s.args !== undefined &&
+      (!Array.isArray(s.args) || !s.args.every((a) => typeof a === "string"))
+    ) {
+      throw new ConfigError(`${where}.args must be a list of strings`);
+    }
+    if (s.env !== undefined) {
+      if (typeof s.env !== "object" || s.env === null || Array.isArray(s.env)) {
+        throw new ConfigError(`${where}.env must be a table of strings`);
+      }
+      for (const [k, v] of Object.entries(s.env as Record<string, unknown>)) {
+        if (typeof v !== "string") {
+          throw new ConfigError(`${where}.env.${k} must be a string`);
+        }
+      }
+    }
+    const timeoutMs =
+      s.timeoutMs === undefined
+        ? undefined
+        : asFiniteNumber(s.timeoutMs, `${where}.timeoutMs`);
+    if (timeoutMs !== undefined && timeoutMs <= 0) {
+      throw new ConfigError(`${where}.timeoutMs must be > 0`);
+    }
+    out[name] = {
+      command: s.command,
+      ...(Array.isArray(s.args) && { args: s.args }),
+      ...(s.env !== undefined && { env: s.env as Record<string, string> }),
+      ...(timeoutMs !== undefined && { timeoutMs }),
     };
   }
   return out;
@@ -195,6 +254,20 @@ export function loadAppConfig(
     transport.cheapModel = file.cheapModel;
   }
 
+  // Fallback chain: models tried in order when the primary exhausts its
+  // retries on a rate-limit/overload error. Wire-level, so it lives on the
+  // transport config rather than in AppConfig.
+  const fallbackRaw = file.fallbackModels;
+  if (fallbackRaw !== undefined) {
+    if (
+      !Array.isArray(fallbackRaw) ||
+      !fallbackRaw.every((m) => typeof m === "string")
+    ) {
+      throw new ConfigError("fallbackModels must be a list of model ids");
+    }
+    transport.fallbackModels = fallbackRaw;
+  }
+
   if (typeof file.thinkingBudgetTokens === "number") {
     transport.thinkingBudgetTokens = file.thinkingBudgetTokens;
   }
@@ -223,6 +296,32 @@ export function loadAppConfig(
     throw new ConfigError("progressiveTools must be a boolean");
   }
   const progressiveTools = progRaw === undefined ? true : progRaw;
+
+  const warmRaw = file.warmStartTools;
+  let warmStartTools: readonly string[] | "auto" = DEFAULT_WARM_START_TOOLS;
+  if (warmRaw !== undefined) {
+    if (warmRaw === "auto") {
+      warmStartTools = "auto";
+    } else if (
+      Array.isArray(warmRaw) &&
+      warmRaw.every((t) => typeof t === "string")
+    ) {
+      warmStartTools = warmRaw;
+    } else {
+      throw new ConfigError(
+        'warmStartTools must be a list of tool names or "auto"',
+      );
+    }
+  }
+
+  const maxCostRaw = file.maxCostUsd;
+  const maxCostUsd =
+    maxCostRaw === undefined
+      ? DEFAULT_MAX_COST_USD
+      : asFiniteNumber(maxCostRaw, "maxCostUsd");
+  if (maxCostUsd < 0) {
+    throw new ConfigError("maxCostUsd must be >= 0 (0 disables)");
+  }
 
   const prewarmRaw = file.cachePrewarmIdleMs;
   const cachePrewarmIdleMs =
@@ -278,11 +377,14 @@ export function loadAppConfig(
     maxToolResultChars,
     confineToWorkspace,
     progressiveTools,
+    warmStartTools,
+    maxCostUsd,
     cachePrewarmIdleMs,
     maxIterations,
     subagentMaxIterations,
     toolContractionRounds,
     compactSummaryMaxChars,
+    mcpServers: parseMcpServers(file.mcpServers, path),
   };
 }
 

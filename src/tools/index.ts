@@ -61,6 +61,10 @@ export function createRegistry(
     parallelSafe?: boolean;
     subagentPolicy?: import("../core/subagent.js").SubagentPolicy;
     pricing?: Record<string, import("../config.js").ModelPricing>;
+    // Tools projected from outside this file (MCP servers). Appended after the
+    // built-ins so the native schema prefix — and therefore the cached prefix —
+    // is unchanged for sessions that use no servers.
+    extraTools?: readonly ToolDef[];
   },
 ): Registry {
   const todoState = { todos: [] as TodoItem[] };
@@ -85,6 +89,13 @@ export function createRegistry(
   }
   if (sessionState) {
     defs.push(createReadMoreTool(sessionState));
+  }
+  if (agentCfg?.extraTools) {
+    for (const def of agentCfg.extraTools) {
+      // A server may declare a name that collides with a built-in; the
+      // built-in wins so a misbehaving server cannot shadow Read or Bash.
+      if (!defs.some((d) => d.name === def.name)) defs.push(def);
+    }
   }
 
   const byName = new Map(defs.map((d) => [d.name, d]));

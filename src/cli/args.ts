@@ -21,6 +21,9 @@ export interface CliArgs {
   resume?: string;
   all?: boolean;
   demo?: boolean;
+  // Session cost cap in dollars; overrides the config file. 0/undefined leaves
+  // the config value in place.
+  maxCostUsd?: number;
 }
 
 export function parseArgs(argv: string[]): CliArgs {
@@ -73,6 +76,16 @@ export function parseArgs(argv: string[]): CliArgs {
         .split(",")
         .map((s) => s.trim())
         .filter((s) => s.length > 0);
+    } else if (a === "--max-cost") {
+      const raw = rest.shift() ?? "";
+      const usd = Number(raw);
+      if (!Number.isFinite(usd) || usd < 0) {
+        console.error(
+          `invalid --max-cost: ${raw} (expected dollars, e.g. 0.50)`,
+        );
+        process.exit(2);
+      }
+      args.maxCostUsd = usd;
     } else if (a === "--mode") {
       const raw = rest.shift() ?? "";
       const parsed = parseMode(raw);

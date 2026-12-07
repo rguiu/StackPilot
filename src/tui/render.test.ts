@@ -23,6 +23,7 @@ const stats = (over: Partial<TurnStats["usage"]> = {}): TurnStats => ({
   costUsd: null,
   lastRequestInputTokens: 0,
   hookReminders: [],
+  budgetExceeded: false,
 });
 
 describe("toolStartLine", () => {

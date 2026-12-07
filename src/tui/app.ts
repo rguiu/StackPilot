@@ -7,6 +7,7 @@ import { execShellPassthrough } from "../util/shell-exec.js";
 import { SPINNER_FRAMES, cyan, dim } from "./ansi.js";
 import { MarkdownRenderer } from "./markdown.js";
 import { InterruptController, ModeController, isAbort } from "./interrupt.js";
+import { ContinuationDetector, readLogicalLine } from "./continuation.js";
 import { handleSlashCommand, type CommandContext } from "./commands.js";
 import {
   createModeState,
@@ -62,6 +63,8 @@ export interface AppDeps {
   maxIterations?: number;
   toolContractionRounds?: number;
   compactSummaryMaxChars?: number;
+  // Session cost cap in dollars; 0/undefined disables. See runTurn.
+  maxCostUsd?: number;
   mode?: ModeState;
 }
 
@@ -71,6 +74,10 @@ export async function runApp(deps: AppDeps): Promise<void> {
   const autoCompactState = { value: deps.autoCompactAtTokens ?? 0 };
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   const interrupt = new InterruptController();
+  // Multi-line input: readline submits on Return, so we watch the same
+  // keypress channel for Alt+Enter and keep collecting. See continuation.ts.
+  const continuation = new ContinuationDetector();
+  continuation.attach();
   const mode: ModeState = deps.mode ?? createModeState();
   const promptStr = `${cyan("›")} `;
   const modeCtl = new ModeController(() => {
@@ -205,7 +212,7 @@ export async function runApp(deps: AppDeps): Promise<void> {
       `${cyan("stackpilot")} ${dim("·")} ${config.model} ${dim("·")} session ${store.sessionId.slice(0, 8)}`,
       dim(`cwd ${deps.cwd}${costStr}`),
       dim(
-        "esc interrupts · tab switches mode · ! for shell · /help for commands",
+        "esc interrupts · alt+enter (or \\ at end of line) continues input · tab switches mode · ! for shell · /help for commands",
       ),
       "",
     ].join("\n"),
@@ -224,7 +231,14 @@ export async function runApp(deps: AppDeps): Promise<void> {
       let line: string;
       modeCtl.arm();
       try {
-        line = (await rl.question(promptStr)).trim();
+        line = await readLogicalLine(
+          (prompt) => rl.question(prompt),
+          continuation,
+          {
+            prompt: promptStr,
+            continuationPrompt: dim("… "),
+          },
+        );
       } catch {
         break;
       } finally {
@@ -232,13 +246,14 @@ export async function runApp(deps: AppDeps): Promise<void> {
       }
       if (line === "") continue;
 
-      if (line.startsWith("!")) {
+      const firstLine = line.split("\n")[0] ?? "";
+      if (firstLine.startsWith("!") && line === firstLine) {
         const cmd = line.slice(1).trim();
         if (cmd) execShellPassthrough(cmd, deps.cwd);
         continue;
       }
 
-      if (line.startsWith("/")) {
+      if (firstLine.startsWith("/") && line === firstLine) {
         const result = handleSlashCommand(line, cmdCtx);
         if (result === "break") break;
         continue;
@@ -266,6 +281,10 @@ export async function runApp(deps: AppDeps): Promise<void> {
         maxIterations: deps.maxIterations,
         toolContractionRounds: deps.toolContractionRounds,
         compactSummaryMaxChars: deps.compactSummaryMaxChars,
+        maxCostUsd: deps.maxCostUsd,
+        // The cap spans the whole session, so the loop needs what earlier
+        // turns already spent. Children are already inside each turn's cost.
+        spentUsd: turns.reduce((sum, t) => sum + (t.costUsd ?? 0), 0),
         mode,
       };
       // The user was idle long enough that the cached prefix may have expired;
@@ -308,6 +327,7 @@ export async function runApp(deps: AppDeps): Promise<void> {
   } finally {
     interrupt.disarm();
     modeCtl.dispose();
+    continuation.detach();
     rl.close();
     process.stdout.write("\x1b[?25h");
   }

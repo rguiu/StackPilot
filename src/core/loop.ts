@@ -6,7 +6,7 @@ import type { SessionStore } from "../session/store.js";
 import { reduce } from "./reducer.js";
 import { runCompact } from "./compact.js";
 import { applyCacheControl, type CacheLedger } from "./cache.js";
-import { computeCostUsd, resolveRates } from "./cost.js";
+import { computeCostUsd, resolveRates, formatUsd } from "./cost.js";
 import { pageToolResults, type SessionState } from "./policies.js";
 import type { ModelPricing } from "../config.js";
 import type {
@@ -108,6 +108,13 @@ export interface TurnDeps {
   // Hard cap (chars) on a compaction summary before compression/truncation
   // kicks in. 0/undefined disables.
   compactSummaryMaxChars?: number;
+  // Dollar cap for the whole session. 0/undefined disables. Checked at every
+  // clean iteration boundary, so hitting it leaves a resumable tree (every
+  // tool_use already has its tool_result sibling) rather than a dangling call.
+  maxCostUsd?: number;
+  // Cost already spent in earlier turns of this session. Ignored when the cap
+  // is disabled. Subagent spend is already inside stats.costUsd.
+  spentUsd?: number;
   // Notified when an auto-compaction runs mid-turn, so the UI can surface it.
   onCompact?: (info: {
     totalMessages: number;
@@ -137,6 +144,8 @@ export interface TurnStats {
   // request — the auto-compaction trigger metric.
   lastRequestInputTokens: number;
   hookReminders: string[];
+  // True when the turn was stopped early by the session cost cap.
+  budgetExceeded: boolean;
 }
 
 function withReminders(
@@ -170,8 +179,23 @@ export async function runTurn(
     costUsd: null,
     lastRequestInputTokens: 0,
     hookReminders: [],
+    budgetExceeded: false,
   };
   let priceIncomplete = false;
+
+  const budgetUsd = deps.maxCostUsd ?? 0;
+  const spentUsd = deps.spentUsd ?? 0;
+  // A session that already spent its cap must not open a new turn at all.
+  // Refuse before writing the user event so the transcript has no prompt with
+  // no reply — the caller surfaces the refusal instead.
+  if (budgetUsd > 0 && spentUsd >= budgetUsd) {
+    stats.budgetExceeded = true;
+    stats.costUsd = 0;
+    stats.notes.push(
+      `cost budget already spent (${formatUsd(spentUsd)} of ${formatUsd(budgetUsd)}) — no request sent`,
+    );
+    return stats;
+  }
 
   let leaf = reduce(store.all()).leafUuid;
   const reminder = deps.mode ? modeReminder(deps.mode.current) : null;
@@ -190,7 +214,24 @@ export async function runTurn(
   leaf = userEvent.uuid;
 
   const maxIter = deps.maxIterations ?? 40;
+  // Session cost cap. Checked at the top of each iteration, which is a clean
+  // boundary: the previous iteration appended its tool_result event, so every
+  // tool_use in the tree is paired. Stopping here therefore leaves a
+  // resumable session, not a request the API would reject. Cost is only known
+  // after a response, so the cap is enforced at the point where spending the
+  // *next* request would cross it — never by cancelling an in-flight one.
+  const overBudget = (): boolean =>
+    budgetUsd > 0 &&
+    stats.costUsd !== null &&
+    spentUsd + stats.costUsd >= budgetUsd;
   for (let i = 0; i < maxIter; i++) {
+    if (i > 0 && overBudget()) {
+      stats.budgetExceeded = true;
+      stats.notes.push(
+        `cost budget reached (${formatUsd(spentUsd + (stats.costUsd ?? 0))} of ${formatUsd(budgetUsd)}) — turn stopped`,
+      );
+      break;
+    }
     const request = buildRequest(deps);
     deps.ledger?.beforeRequest(request);
     stats.requests++;

@@ -40,6 +40,12 @@ export interface RunDeps {
   maxIterations?: number;
   toolContractionRounds?: number;
   compactSummaryMaxChars?: number;
+  // Session cost cap in dollars; 0/undefined disables. Passing it here makes
+  // it apply to both the headless (-p) and REPL paths.
+  maxCostUsd?: number;
+  // Dollars already spent before this run (a resumed session). Omitted means 0;
+  // the cap counts it so a resumed session cannot start with a spent budget.
+  spentUsd?: number;
   mode: ModeState;
 }
 
@@ -129,7 +135,10 @@ export async function runHeadless(
   yolo: boolean,
 ): Promise<void> {
   const io = makeIO(null, yolo, json);
-  const stats = await runTurn({ ...deps, io }, prompt);
+  const stats = await runTurn(
+    { ...deps, io, spentUsd: deps.spentUsd ?? 0 },
+    prompt,
+  );
   printStats(stats, deps.config.model, json);
 }
 
@@ -142,6 +151,8 @@ export async function runRepl(
   const io = makeIO(rl, yolo, json);
   // Timestamp of the last completed turn; drives idle cache keep-alive.
   let lastTurnEndedAt = Date.now();
+  // Cumulative session spend, so the cost cap spans turns and not just one.
+  let spentUsd = deps.spentUsd ?? 0;
   for (;;) {
     let line: string;
     try {
@@ -167,8 +178,14 @@ export async function runRepl(
         process.stderr.write("  ↻ cache kept warm\n");
       }
     }
-    const stats = await runTurn({ ...deps, io }, line);
+    const stats = await runTurn({ ...deps, io, spentUsd }, line);
     printStats(stats, deps.config.model, json);
+    spentUsd += stats.costUsd ?? 0;
+    if (stats.budgetExceeded) {
+      process.stderr.write(
+        "  budget reached — turn stopped. Raise maxCostUsd or --max-cost to continue.\n",
+      );
+    }
     lastTurnEndedAt = Date.now();
   }
   rl.close();

@@ -56,6 +56,9 @@ export interface TransportConfig {
   // AWS region, for native (direct-to-AWS) Bedrock SigV4 signing. Unused when
   // baseUrl points at a proxy that signs for us.
   region?: string;
+  // Models to try, in order, when the primary exhausts its retries on a
+  // rate-limit/overload/network error. See withRetry.
+  fallbackModels?: readonly string[];
 }
 
 export interface MessagesRequest {
@@ -277,31 +280,59 @@ export function isRetryable(err: unknown): boolean {
   return true; // network errors (DNS, connection refused, timeout, etc.)
 }
 
-// Wrap any StreamFn with exponential backoff + jitter, honoring Retry-After.
+// A model that has exhausted its retries hands off to the next model in
+// `fallbackModels`. Only errors where a *different* model could plausibly
+// succeed are worth a handoff — a 429/503/network failure yes, a 400 or a
+// mid-stream break no (the request itself is wrong, or output was already
+// emitted). This keeps a long turn alive when the primary model is rate-limited
+// instead of failing the whole thing.
+export function isFallbackEligible(err: unknown): boolean {
+  if (err instanceof MidStreamError) return false;
+  if (err instanceof ApiError) return err.status === 429 || err.status >= 500;
+  if (err instanceof Error && err.name === "AbortError") return false;
+  return true;
+}
+
+// Wrap any StreamFn with exponential backoff + jitter, honoring Retry-After,
+// then a fallback chain of models.
 export function withRetry(impl: StreamFn, cfg: TransportConfig): StreamFn {
   const retry = cfg.retry ?? DEFAULT_RETRY;
+  // Primary first, then each configured fallback. Duplicates are dropped so a
+  // config that repeats the primary does not retry the same model twice over.
+  const chain = [...new Set([cfg.model, ...(cfg.fallbackModels ?? [])])];
   return async function stream(_cfg, req, onText, signal) {
     let lastErr: unknown;
-    for (let attempt = 0; attempt <= retry.maxRetries; attempt++) {
-      try {
-        return await impl(_cfg, req, onText, signal);
-      } catch (err: unknown) {
-        lastErr = err;
-        if (!isRetryable(err)) throw err;
-        if (signal?.aborted) throw err;
-        if (attempt === retry.maxRetries) break;
-        // Honor the server's Retry-After (429/503) over our backoff, capped.
-        const backoff = Math.min(
-          retry.baseDelayMs * 2 ** attempt,
-          retry.maxDelayMs,
-        );
-        const retryAfter =
-          err instanceof ApiError && err.retryAfterMs !== undefined
-            ? Math.min(err.retryAfterMs, retry.maxDelayMs)
-            : undefined;
-        const delay = retryAfter ?? jitter(backoff);
-        await new Promise((r) => setTimeout(r, delay));
+    for (let modelIdx = 0; modelIdx < chain.length; modelIdx++) {
+      const model = chain[modelIdx] as string;
+      const attemptCfg: TransportConfig = { ..._cfg, model };
+      let handOff = false;
+      for (let attempt = 0; attempt <= retry.maxRetries; attempt++) {
+        try {
+          return await impl(attemptCfg, req, onText, signal);
+        } catch (err: unknown) {
+          lastErr = err;
+          if (!isRetryable(err)) throw err;
+          if (signal?.aborted) throw err;
+          if (attempt === retry.maxRetries) {
+            // Retries exhausted on this model: hand off when another model is
+            // left and the error is one a different model could survive.
+            handOff = modelIdx < chain.length - 1 && isFallbackEligible(err);
+            break;
+          }
+          // Honor the server's Retry-After (429/503) over our backoff, capped.
+          const backoff = Math.min(
+            retry.baseDelayMs * 2 ** attempt,
+            retry.maxDelayMs,
+          );
+          const retryAfter =
+            err instanceof ApiError && err.retryAfterMs !== undefined
+              ? Math.min(err.retryAfterMs, retry.maxDelayMs)
+              : undefined;
+          const delay = retryAfter ?? jitter(backoff);
+          await new Promise((r) => setTimeout(r, delay));
+        }
       }
+      if (!handOff) break;
     }
     throw lastErr;
   };

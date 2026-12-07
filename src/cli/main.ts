@@ -26,6 +26,9 @@ import { streamWithRetry } from "../transport/anthropic.js";
 import { runApp } from "../tui/app.js";
 import { runPocServe } from "../runtime/serve.js";
 import { runHook, logHookResult } from "../core/hooks.js";
+import { deriveWarmStart } from "../core/warmstart.js";
+import { loadMcpTools, dedupeTools } from "../mcp/connect.js";
+import type { ToolDef } from "../tools/types.js";
 import { openMemoryDb, storeSessionMeta } from "../tools/memory.js";
 import type { SessionState } from "../core/policies.js";
 import { parseArgs, versionString } from "./args.js";
@@ -97,16 +100,19 @@ function setupRegistry(
   stream: ReturnType<typeof streamWithRetry>,
   appConfig: ReturnType<typeof loadAppConfig>,
   args: ReturnType<typeof parseArgs>,
+  cwd: string,
   workspaceRoot?: string,
+  extraTools?: readonly ToolDef[],
 ) {
   const registry = createRegistry(skills, memoryDb, sessionState, {
     config,
     stream,
-    cwd: process.cwd(),
+    cwd,
     maxToolResultChars: appConfig.maxToolResultChars,
     workspaceRoot,
     subagentMaxIterations: appConfig.subagentMaxIterations,
     pricing: appConfig.pricing,
+    ...(extraTools && { extraTools: dedupeTools(extraTools) }),
   });
 
   const enabledTools = args.tools ?? appConfig.enabledTools;
@@ -122,7 +128,19 @@ function setupRegistry(
   }
 
   if (appConfig.progressiveTools) {
-    registry.setActive(CORE_TOOLS);
+    // Warm start: activate the schemas this project's recent sessions actually
+    // used, so their activation lands in turn 1's prefix write instead of
+    // busting the cache mid-session. See core/warmstart.ts.
+    const explicit =
+      appConfig.warmStartTools === "auto"
+        ? deriveWarmStart({
+            cwd,
+            alwaysActive: CORE_TOOLS,
+            available: registry.enabledNames(),
+          })
+        : appConfig.warmStartTools.filter((n) => registry.get(n) !== undefined);
+    const warm = explicit.filter((n) => !CORE_TOOLS.includes(n));
+    registry.setActive([...CORE_TOOLS, ...warm]);
   }
 
   return registry;
@@ -154,6 +172,7 @@ async function main(): Promise<void> {
     interactiveTty,
     workspaceRoot,
   } = setupDeps(args);
+  if (args.maxCostUsd !== undefined) appConfig.maxCostUsd = args.maxCostUsd;
   const resolvedStore = await (store instanceof Promise
     ? store
     : Promise.resolve(store));
@@ -164,6 +183,11 @@ async function main(): Promise<void> {
     readCache: new Map(),
   };
   const stream = streamWithRetry(config);
+  // MCP servers are connected before the registry so their tool defs are part
+  // of the very first schema block. A failed server is skipped, not fatal.
+  const mcp = await loadMcpTools(appConfig.mcpServers, (m) => {
+    console.error(`stackpilot: ${m}`);
+  });
   const registry = setupRegistry(
     skills,
     memoryDb,
@@ -172,7 +196,9 @@ async function main(): Promise<void> {
     stream,
     appConfig,
     args,
+    cwd,
     workspaceRoot,
+    mcp.tools,
   );
 
   const system = buildSystemPrompt(
@@ -204,6 +230,7 @@ async function main(): Promise<void> {
     maxIterations: appConfig.maxIterations,
     toolContractionRounds: appConfig.toolContractionRounds,
     compactSummaryMaxChars: appConfig.compactSummaryMaxChars,
+    maxCostUsd: appConfig.maxCostUsd,
     mode,
   };
 
@@ -242,6 +269,9 @@ async function main(): Promise<void> {
     } catch {
       // best-effort
     }
+    // Reap MCP child processes with the session; a leaked server keeps the
+    // event loop alive and the process would never exit.
+    mcp.close();
   }
 
   function restoreTerminal(): void {
@@ -288,6 +318,7 @@ async function main(): Promise<void> {
       maxIterations: appConfig.maxIterations,
       toolContractionRounds: appConfig.toolContractionRounds,
       compactSummaryMaxChars: appConfig.compactSummaryMaxChars,
+      maxCostUsd: appConfig.maxCostUsd,
       mode,
     });
     await fireSessionEnd();

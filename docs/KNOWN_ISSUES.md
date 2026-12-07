@@ -1,90 +1,92 @@
 # Known Issues
 
-Found during pre-release code review. Not blockers — documented for awareness.
+Current, verified against the tree. This file is the single status source for
+"known problems" — if something here is fixed, delete the entry in the same
+commit that fixes it. Last audited: 2026-12-07 (442 tests, 42 files green,
+`lint`/`typecheck`/`format:check` clean).
 
-## TodoWrite marked `readOnly: true` despite mutating state
+See [SESSION_REVIEW_2026-12-07.md](SESSION_REVIEW_2026-12-07.md) for how a real
+session's telemetry was read, and [OPTIMIZATION_IDEAS.md](OPTIMIZATION_IDEAS.md)
+for cost work that is not a defect.
 
-`src/tools/todo.ts:24` marks the tool as `readOnly: true`. This bypasses
-permission prompts (correct — TodoWrite has no filesystem side-effects),
-but the name is misleading: the tool mutates in-memory session state
-via `state.todos = next`. The `readOnly` flag is used as "don't prompt
-the user" rather than "no mutations." Functionally correct, semantically
-confusing. Consider renaming to `bypassPermission` or similar.
+---
 
-## Content blocks use `unknown` with pervasive casts
+## Resolved (kept for one release as a record)
 
-API message content blocks are typed as `unknown` throughout the codebase.
-Casts like `(b as { type?: string }).type` appear in `reducer.ts`,
-`loop.ts`, `subagent.ts`, `cache.ts`, `compact.ts`, `policies.ts`.
-A discriminated union type would make the code safer:
+These were listed here previously and are no longer true. Do not re-report them.
 
-```typescript
-type ContentBlock =
-  | { type: "text"; text: string }
-  | {
-      type: "tool_use";
-      id: string;
-      name: string;
-      input: Record<string, unknown>;
-    }
-  | {
-      type: "tool_result";
-      tool_use_id: string;
-      content: string;
-      is_error?: boolean;
-    };
-```
+| Was reported                                    | Status    | Evidence                                                                                                                                                               |
+| ----------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Subagents bypass the permission gate            | **Fixed** | `src/core/subagent.ts:241-255` blocks non-permitless tools unless `SubagentPolicy.allowedTools` names them; `policy.allowNestedAgents` is the depth guard (`:110-111`) |
+| Subagent doesn't apply context policies         | **Fixed** | `src/core/subagent.ts:181-187` runs `pageToolResults` + `evictOldResults`; `:259-264` applies read dedup                                                               |
+| Subagent cost not counted                       | **Fixed** | Child usage/cost is folded into `TurnStats` in `src/core/loop.ts` (see the `runTurn delegated usage/cost` test)                                                        |
+| Content blocks typed `unknown` with casts       | **Fixed** | `src/types.ts:42` is a discriminated `ContentBlock` union                                                                                                              |
+| TodoWrite's `readOnly` flag is misleading       | **Fixed** | Renamed to `runPermitless` (`src/tools/todo.ts:24`)                                                                                                                    |
+| `process.cwd()` read inside loop and subagent   | **Fixed** | Both take `cwd` from deps                                                                                                                                              |
+| `AgentState` lazy circular `registry` reference | **Fixed** | `src/tools/agent.ts:27` now takes `getRegistry: () => Registry`                                                                                                        |
+| No TUI restore on SIGINT during a turn          | **Fixed** | `restoreTerminal()` in `src/cli/main.ts:265-281` unsets raw mode and restores the cursor on both SIGINT and SIGTERM                                                    |
+| No `ls` / `--resume <id>`                       | **Fixed** | `stackpilot ls`, `--resume`, `stackpilot -c`                                                                                                                           |
+| No single-writer session lock                   | **Fixed** | `src/session/lock.ts`                                                                                                                                                  |
+| Progressive tool activation paid mid-session    | **Fixed** | `warmStartTools` (default `"auto"`) derives the warm set from recent sessions — `src/core/warmstart.ts`, 10 tests                                                      |
+| No dollar cap on a session                      | **Fixed** | `maxCostUsd` / `--max-cost`, enforced by `runTurn` at a clean boundary (`src/core/loop.ts`), 5 tests                                                                   |
+| TUI could not compose multi-line input          | **Fixed** | Trailing `\` continues the line: `src/tui/continuation.ts`, 16 tests; also fixes pasted blocks                                                                         |
+| No model fallback on exhausted retries          | **Fixed** | `fallbackModels` walks a chain in `src/transport/stream.ts`, 7 tests                                                                                                   |
+| No committed benchmark or baseline              | **Fixed** | `npm run bench` / `bench:smoke` — `scripts/bench.ts`, `src/bench/report.ts`, `benchmarks/`                                                                             |
+| No MCP client                                   | **Fixed** | stdio tools-only client — `src/mcp/client.ts`, `src/mcp/connect.ts`, [MCP.md](MCP.md), 19 tests                                                                        |
 
-## No test coverage for key modules
+## Open
 
-| Module                   | What's untested                                         |
-| ------------------------ | ------------------------------------------------------- |
-| `core/prompt.ts`         | System prompt building, git context extraction          |
-| `core/policies.ts`       | Paging, dedup, eviction (pure functions — easy to test) |
-| `core/instructions.ts`   | CLAUDE.md hierarchical loading                          |
-| `core/hooks.ts`          | Hook runner with timeout                                |
-| `core/subagent.ts`       | Subagent loop                                           |
-| `transport/anthropic.ts` | SSE parsing, stream message, retry logic                |
-| `tools/shell.ts`         | Bash execution, timeout handling                        |
-| `tools/patch.ts`         | Diff application                                        |
-| `tools/memory.ts`        | Session metadata extraction                             |
-| `tools/skill.ts`         | Skill discovery and loading                             |
-| `tools/agent.ts`         | Agent tool                                              |
-| `tools/readmore.ts`      | ReadMore paging                                         |
-| `tui/markdown.ts`        | Markdown stream renderer                                |
-| `tui/app.ts`             | TUI shell                                               |
+### No end-to-end test across the CLI boundary
 
-## Subagent doesn't apply context policies
+`src/core/loop.test.ts` drives `runTurn` with a fake transport, so the loop is
+well covered. Nothing exercises `main.ts` → store → JSONL → events → stdout.
+Every wiring bug so far has lived exactly there (flag ordering, session
+ordering, snapshot status). See `src/cli/e2e.test.ts` for the harness that now
+covers the headless path; the TUI and `serve` paths are still manual.
 
-`src/core/subagent.ts` builds its message array from scratch and does not
-run `pageToolResults`, `deduplicateReads`, or `evictOldResults`. For the
-subagent this may be fine since its context is smaller (10 iteration max),
-but long tool outputs in subagent turns accumulate without paging.
+### Modules with no direct test
 
-## `process.cwd()` global in loop and subagent
+| Module                     | Why it matters                                 |
+| -------------------------- | ---------------------------------------------- |
+| `src/tools/readmore.ts`    | paging is a cost lever; regressions are silent |
+| `src/tools/memory.ts`      | session metadata extraction                    |
+| `src/tools/search.ts`      | Glob/Grep input validation                     |
+| `src/tools/todo.ts`        | in-place state mutation                        |
+| `src/tools/registry.ts`    | active/allowed sets drive the cache prefix     |
+| `src/tui/app.ts`           | prompt loop, now also multi-line input         |
+| `src/tui/commands.ts`      | slash-command dispatch                         |
+| `src/session/events.ts`    | `assertWritable` is the persistence invariant  |
+| `src/runtime/serve.ts`     | process wiring for `serve`                     |
+| `src/transport/bedrock.ts` | SigV4 helper is tested; the transport is not   |
 
-`src/core/loop.ts` and `src/core/subagent.ts` call `process.cwd()` directly
-instead of receiving `cwd` through `TurnDeps`. This makes the loop
-non-portable for testing. The composition root already has `cwd` available.
+`src/mcp/*` is no longer on this list (see [MCP.md](MCP.md) and
+`src/mcp/client.test.ts`, which drives a real child process).
 
-## Code duplication
+### Code duplication
 
-- `toolUses` filter function: duplicated in `loop.ts` and `subagent.ts`
-- `accumulate` for usage stats: identical in `loop.ts` and `subagent.ts`
-- `absPath` function: duplicated in `fs.ts` and `patch.ts`
-- `!` shell command handler: duplicated in `app.ts` and `main.ts`
-- `sha` function: duplicated in `cache.ts` (SHA-256) and `policies.ts` (SHA-256 truncated to 16 chars)
+- `absPath` in `src/tools/fs.ts` and `src/tools/patch.ts`
+- `toolUses` / `accumulateUsage` now live in `src/util/message.ts` (shared), but
+  `loop.ts` and `subagent.ts` still each carry their own tool-dispatch loop —
+  see "Subagent dispatch diverges from the loop" below.
+- `!` shell passthrough is implemented twice: `src/tui/app.ts` and `src/cli/io.ts`
 
-## AgentState circular reference
+### Subagent dispatch diverges from the loop
 
-`src/tools/agent.ts` uses a lazy-initialized circular reference:
-`agentState.registry = registry` is assigned after `createRegistry()` returns.
-If `createAgentTool`'s `execute` is called before the assignment, `state.registry`
-is `undefined`. Works by ordering in `main.ts` but fragile.
+`subagent.ts` re-implements dispatch (its own policy check, its own read dedup)
+instead of calling `dispatchTool` from `src/core/tool-exec.ts`. It is correct
+today, but every future policy — compaction contract, tool contraction, hooks —
+has to be added in two places.
 
-## No graceful TUI shutdown on SIGINT during a turn
+### `AppConfig` is mutated after load
 
-In `src/tui/app.ts`, Ctrl+C during a turn triggers `main.ts`'s
-`process.once("SIGINT")` handler which fires `fireSessionEnd()` and exits.
-The readline interface may be left in raw mode — `rl.close()` on the TUI
-cleanup path may never execute.
+`src/cli/main.ts:171` overrides `appConfig.maxCostUsd` from the CLI flag. The
+config object is shared by reference with every consumer, so a flag becomes
+indistinguishable from a file setting. A `resolveConfig(fileConfig, args)` step
+would keep the "one source per value" property.
+
+### No budget enforcement when pricing is unknown
+
+`runTurn` cannot enforce `maxCostUsd` while `costUsd` is `null` (unknown model,
+no pricing table). The turn runs unbounded and the user is told nothing. A note
+on the first request would make that visible. Covered by a test that asserts the
+current behaviour so a change is deliberate.

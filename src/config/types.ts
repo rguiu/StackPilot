@@ -22,9 +22,29 @@ export const DEFAULT_SUBAGENT_MAX_ITERATIONS = 80;
 // Compaction "rounds" a progressively-activated tool can go unused before
 // contractDisused() deactivates it again. 0 disables contraction.
 export const DEFAULT_TOOL_CONTRACTION_ROUNDS = 3;
+// Tools activated at turn 1 in addition to CORE_TOOLS, so their schemas land in
+// the prefix that turn 1 writes anyway. "auto" learns the set from this
+// project's recent sessions; an explicit list pins it; [] disables warm-start
+// (pure lazy activation). See src/core/warmstart.ts for the cost model.
+export const DEFAULT_WARM_START_TOOLS: readonly string[] | "auto" = "auto";
 // Hard cap (chars) on a compaction summary. Longer summaries get one
 // compression follow-up call, then a hard truncate as a fallback. 0 disables.
 export const DEFAULT_COMPACT_SUMMARY_MAX_CHARS = 6000;
+// Session cost cap in dollars. 0 disables. Enforced in runTurn at a clean
+// iteration boundary, so hitting it leaves a resumable session. Subagent spend
+// counts toward it (child usage is folded into the turn's cost).
+export const DEFAULT_MAX_COST_USD = 0;
+
+// One stdio MCP server. Tools are exposed as `mcp__<name>__<tool>` and go
+// through the same progressive-activation gate as native tools, so a server's
+// schemas only enter the cached prefix when a tool is actually used.
+export interface McpServerSpec {
+  command: string;
+  args?: readonly string[];
+  env?: Record<string, string>;
+  // Per-request timeout for initialize/tools/list/tools/call. Default 20000.
+  timeoutMs?: number;
+}
 
 export interface ModelPricing {
   inputPerMTok: number;
@@ -59,7 +79,15 @@ export interface AppConfig {
   // Compaction rounds a progressively-activated tool can go unused before
   // it's deactivated again. 0 disables contraction. Default 3.
   toolContractionRounds: number;
+  // Tool schemas to activate at turn 1, beyond CORE_TOOLS. "auto" derives the
+  // set from recent sessions in this project. Default "auto".
+  warmStartTools: readonly string[] | "auto";
+  // Dollar cap for the whole session; 0 disables. See DEFAULT_MAX_COST_USD.
+  maxCostUsd: number;
   // Hard cap (chars) on a compaction summary before compression/truncation
   // kicks in. 0 disables. Default 6000.
   compactSummaryMaxChars: number;
+  // MCP stdio servers, by name. Empty by default: no server is spawned unless
+  // the user configures one.
+  mcpServers: Record<string, McpServerSpec>;
 }
