@@ -57,6 +57,15 @@ export interface SubagentHooks {
   onUsage?: (usage: UsageInfo, model: string | null) => void;
 }
 
+export interface SubagentPolicy {
+  // Non-permitless tools a child may run. Omitted/empty means "read-only
+  // tools only" — the safe default after the P0 permission-bypass finding.
+  allowedTools?: readonly string[];
+  // Nested agents are disabled unless a caller explicitly opts in. This is
+  // the depth guard: there is no recursive spawning by default.
+  allowNestedAgents?: boolean;
+}
+
 export interface SubagentResult {
   text: string;
   toolCalls: number;
@@ -85,13 +94,22 @@ const GENERAL_SYSTEM = [
   "- If you can't complete the task, explain why.",
 ].join("\n");
 
-function pickTools(registry: Registry, type: string): unknown[] {
+function pickTools(
+  registry: Registry,
+  type: string,
+  policy?: SubagentPolicy,
+): unknown[] {
   // A subagent's tool set is fixed for its whole run (see the cache_control
   // markers applied in the iteration loop below), so progressive tool
   // loading gives it no benefit and must not narrow the toolset. Build from
   // every ALLOWED tool, ignoring the parent's active set.
   const allowed = registry.defs
-    .filter((d) => registry.isEnabled(d.name))
+    .filter(
+      (d) =>
+        registry.isEnabled(d.name) &&
+        // No recursive spawning by default; this is the depth guard.
+        (d.name !== "Agent" || policy?.allowNestedAgents === true),
+    )
     .map((d) => ({
       name: d.name,
       description: d.description,
@@ -125,11 +143,12 @@ export async function runSubagent(
   // session lengths to pick a better default than the current 80.
   maxIterations?: number,
   hooks?: SubagentHooks,
+  policy?: SubagentPolicy,
 ): Promise<SubagentResult> {
   const subConfig = sub.model ? { ...config, model: sub.model } : config;
   const system =
     sub.subagentType === "explore" ? EXPLORE_SYSTEM : GENERAL_SYSTEM;
-  const tools = pickTools(registry, sub.subagentType ?? "general");
+  const tools = pickTools(registry, sub.subagentType ?? "general", policy);
 
   const messages: { role: "user" | "assistant"; content: ContentBlock[] }[] = [
     { role: "user", content: [{ type: "text", text: sub.prompt }] },
@@ -215,6 +234,21 @@ export async function runSubagent(
           tool_use_id: use.id,
           type: "tool_result",
           content: `tool disabled: ${use.name}`,
+          is_error: true,
+        });
+        continue;
+      }
+      const allowedByPolicy =
+        use.name === "Agent"
+          ? policy?.allowNestedAgents === true
+          : policy?.allowedTools?.includes(use.name) === true;
+      if (!def.runPermitless && !allowedByPolicy) {
+        results.push({
+          tool_use_id: use.id,
+          type: "tool_result",
+          content:
+            `subagent tool "${use.name}" is blocked: mutations require an ` +
+            "explicit subagent policy (children are read-only by default)",
           is_error: true,
         });
         continue;

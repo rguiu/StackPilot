@@ -4,6 +4,7 @@
 import {
   runSubagent,
   type SubagentConfig,
+  type SubagentPolicy,
   type SubagentResult,
 } from "../core/subagent.js";
 import type { Registry } from "./registry.js";
@@ -13,7 +14,8 @@ import type {
   StreamResult,
 } from "../transport/anthropic.js";
 import type { SessionState } from "../core/policies.js";
-import { formatUsd } from "../core/cost.js";
+import type { ModelPricing } from "../config.js";
+import { computeCostUsd, formatUsd, resolveRates } from "../core/cost.js";
 import { truncate, type ToolDef, type ToolResult } from "./types.js";
 
 export type AgentRunner = (
@@ -47,6 +49,11 @@ export interface AgentState {
   // The tool still validates input and delegates to an explore-only runtime.
   permitless?: boolean;
   parallelSafe?: boolean;
+  // Per-child permission policy. The default is read-only: non-permitless
+  // tools are blocked unless the caller explicitly allowlists them.
+  subagentPolicy?: SubagentPolicy;
+  // Used to price the child's usage into the parent TurnStats.
+  pricing?: Record<string, ModelPricing>;
 }
 
 export function createAgentTool(state: AgentState): ToolDef {
@@ -59,6 +66,9 @@ export function createAgentTool(state: AgentState): ToolDef {
       "a single text result.",
     runPermitless: state.permitless === true,
     parallelSafe: state.parallelSafe === true,
+    // Plan mode is read-only. Explore children are read-only too, so they are
+    // allowed; general children are not.
+    planSafe: (input) => input.subagent_type === "explore",
     inputSchema: {
       type: "object",
       properties: {
@@ -124,16 +134,27 @@ export function createAgentTool(state: AgentState): ToolDef {
             state.sessionState,
             state.maxToolResultChars,
             state.subagentMaxIterations,
+            undefined,
+            state.subagentPolicy,
           );
 
       const text =
         state.maxResultChars && state.maxResultChars > 0
           ? truncate(result.text, state.maxResultChars)
           : result.text;
-      const cost =
-        result.costUsd !== undefined && result.costUsd !== null
-          ? ` · ${formatUsd(result.costUsd)}`
-          : "";
+      const costUsd =
+        result.costUsd !== undefined
+          ? result.costUsd
+          : state.pricing
+            ? (() => {
+                const rates = resolveRates(
+                  sub.model ?? state.config.model,
+                  state.pricing,
+                );
+                return rates ? computeCostUsd(result.usage, rates) : null;
+              })()
+            : null;
+      const cost = costUsd !== null ? ` · ${formatUsd(costUsd)}` : "";
       const usage =
         result.toolCalls > 0
           ? `\n[subagent: ${result.toolCalls} tool calls, ${result.usage.input_tokens} in / ${result.usage.output_tokens} out tokens${cost}]`
@@ -143,11 +164,15 @@ export function createAgentTool(state: AgentState): ToolDef {
         return {
           output: `${text}${usage}`,
           isError: true,
+          usage: result.usage,
+          costUsd,
         };
       }
 
       return {
         output: `## Subagent: ${description}\n\n${text}${usage}`,
+        usage: result.usage,
+        costUsd,
       };
     },
   };

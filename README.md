@@ -21,7 +21,7 @@ public Messages API. See [docs/protocol/](docs/protocol/) for the findings
 and [fixtures/traces/](fixtures/traces/) for the golden traces.
 
 **Early but functional.** Phases P0 through P5 are complete — streaming loop,
-14 tools (including subagents and skills), prompt caching with client fingerprint
+15 tools (including subagents and skills), prompt caching with client fingerprint
 ledger, auto-compaction, dollar cost meter, hooks, session memory, and a TUI
 with markdown rendering. P3b context policies (tool-result paging, read
 deduplication, stack eviction) give stack control that Claude Code doesn't
@@ -127,31 +127,31 @@ prompts with session allowlists and deny-with-feedback, arrow-key session picker
 streaming markdown rendering (headings, bold/italic, lists, fenced code
 blocks), and `!` prefix for direct shell commands.
 
-### Tools (14)
+### Tools (15)
 
-| Tool          | Description                                                              |
-| ------------- | ------------------------------------------------------------------------ |
-| Read          | Line-numbered file reading with offset/limit                             |
-| Write         | File creation with auto mkdir                                            |
-| Edit          | Exact-string replacement with `replace_all` support                      |
-| Patch         | Unified diff application (multi-hunk, context-verified)                  |
-| Bash          | Shell command execution (120s default timeout)                           |
-| Grep          | ripgrep-backed search: `-i`, `-A`/`-B`/`-C`, `head_limit`, `output_mode` |
-| Glob          | File discovery by pattern (own walk, no deps)                            |
-| TodoWrite     | Session-scoped task list                                                 |
-| Agent         | Subagent spawning with isolated context (explore/general types)          |
-| Skill         | Project/user skill loading from `.stackpilot/skills/<name>/SKILL.md`     |
-| SearchHistory | FTS over recorded sessions via the aap proxy                             |
-| SearchMemory  | SQLite FTS over session metadata (`~/.stackpilot/memory/index.db`)       |
-| SearchFiles   | File-touch search across past sessions                                   |
-| ReadMore      | Expand truncated tool results (offset/limit paging)                      |
+| Tool          | Description                                                                           |
+| ------------- | ------------------------------------------------------------------------------------- |
+| Read          | Line-numbered file reading with offset/limit                                          |
+| Write         | File creation with auto mkdir                                                         |
+| Edit          | Exact-string replacement with `replace_all` support                                   |
+| Patch         | Unified diff application (multi-hunk, context-verified)                               |
+| Bash          | Shell command execution (120s default timeout)                                        |
+| Grep          | ripgrep-backed search: `-i`, `-A`/`-B`/`-C`, `head_limit`, `output_mode`              |
+| Glob          | File discovery by pattern (own walk, no deps)                                         |
+| TodoWrite     | Session-scoped task list                                                              |
+| Agent         | Subagent spawning with isolated context (explore/general; read-only tools by default) |
+| Skill         | Project/user skill loading from `.stackpilot/skills/<name>/SKILL.md`                  |
+| SearchHistory | FTS over recorded sessions via the aap proxy                                          |
+| SearchMemory  | SQLite FTS over session metadata (`~/.stackpilot/memory/index.db`)                    |
+| SearchFiles   | File-touch search across past sessions                                                |
+| ReadMore      | Expand truncated tool results (offset/limit paging)                                   |
 
 ### Caching & cost
 
 Client-side cache fingerprint ledger predicts hits before API calls and
 verifies them after. Dollar cost meter with configurable pricing tables
-(cross-validated against the aap proxy). 3 of 4 Anthropic cache breakpoints
-used — static rules, dynamic instructions, moving messages.
+(cross-validated against the aap proxy). All 4 Anthropic cache breakpoints
+used — static rules, dynamic instructions, anchor, moving messages.
 
 ### Context policies
 
@@ -252,7 +252,7 @@ src/
 ```bash
 npm install
 npm run typecheck       # tsc --noEmit
-npm run test            # vitest run (90 tests)
+npm run test            # vitest run
 npm run lint            # eslint
 npm run format:check    # prettier --check
 ```

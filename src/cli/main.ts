@@ -106,6 +106,7 @@ function setupRegistry(
     maxToolResultChars: appConfig.maxToolResultChars,
     workspaceRoot,
     subagentMaxIterations: appConfig.subagentMaxIterations,
+    pricing: appConfig.pricing,
   });
 
   const enabledTools = args.tools ?? appConfig.enabledTools;

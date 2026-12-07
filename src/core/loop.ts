@@ -465,7 +465,11 @@ async function dispatchTool(
 
   const def = validation.def;
 
-  if (deps.mode?.current === "plan" && !def.runPermitless) {
+  const planSafe =
+    typeof def.planSafe === "function"
+      ? def.planSafe(use.input)
+      : def.planSafe === true;
+  if (deps.mode?.current === "plan" && !def.runPermitless && !planSafe) {
     return makeToolResult(
       use.id,
       `blocked: Plan mode is read-only, so ${use.name} cannot run. Present your plan; switch to Build (tab) to apply changes.`,
@@ -504,13 +508,17 @@ async function dispatchTool(
   }
 
   io.onToolStart(use.name, use.input, use.id);
-  const { output, isError } = await executeToolWithPolicies(
+  const { output, isError, usage, costUsd } = await executeToolWithPolicies(
     def,
     use.input,
     cwd,
     deps.sessionState,
     deps.registry.workspaceRoot,
   );
+  if (usage) accumulateUsage(stats.usage, usage);
+  if (costUsd !== undefined && costUsd !== null) {
+    stats.costUsd = (stats.costUsd ?? 0) + costUsd;
+  }
   io.onToolEnd(use.name, output, isError, use.id);
 
   const postResults = await runHook(

@@ -44,7 +44,8 @@ export function modeReminder(mode: SessionMode): string | null {
     "<system-reminder>\n" +
     "Mode: PLAN (read-only). Do not modify files or run commands that change " +
     "state. Investigate and produce a concrete plan, then stop and present it. " +
-    "Any write tool (Write/Edit/Patch/Bash/Agent) will be refused.\n" +
+    "Write/Edit/Patch/Bash and general Agent calls will be refused; read-only " +
+    "Agent(explore) is allowed.\n" +
     "</system-reminder>"
   );
 }

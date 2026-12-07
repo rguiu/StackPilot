@@ -388,3 +388,74 @@ describe("runTurn tool_use/tool_result invariant", () => {
     expect(all).toContain("tool disabled for this session: Bash");
   });
 });
+
+describe("runTurn delegated usage/cost", () => {
+  it("folds Agent child usage and cost into TurnStats", async () => {
+    const store = SessionStore.create("/fake/cwd", home);
+    const registry = createRegistry(undefined, undefined, undefined, {
+      config,
+      stream: async () => textResponse("child"),
+      cwd: "/fake/cwd",
+      runAgent: async () => ({
+        text: "child result",
+        toolCalls: 1,
+        usage: {
+          input_tokens: 7,
+          output_tokens: 3,
+          cache_read_input_tokens: 0,
+          cache_creation_input_tokens: 0,
+        },
+        abort: null,
+        costUsd: 0.01,
+      }),
+      allowedSubagentTypes: ["explore"],
+      permitless: true,
+      parallelSafe: true,
+    });
+    registry.setEnabled(["Agent"]);
+    registry.setActive(null);
+
+    let call = 0;
+    const deps: TurnDeps = {
+      cwd: "/fake/cwd",
+      store,
+      registry,
+      config,
+      system: "test",
+      maxIterations: 5,
+      pricing: {
+        "test-model": { inputPerMTok: 1, outputPerMTok: 5 },
+      },
+      io: silentIO(() => Promise.resolve({ allowed: true })),
+      stream: async () => {
+        call++;
+        if (call === 1) {
+          return {
+            content: [
+              {
+                type: "tool_use",
+                id: "a1",
+                name: "Agent",
+                input: {
+                  description: "explore",
+                  prompt: "go",
+                  subagent_type: "explore",
+                },
+              },
+            ],
+            stopReason: "tool_use",
+            usage: { input_tokens: 10, output_tokens: 5 },
+            model: "test-model",
+          };
+        }
+        return textResponse("done");
+      },
+    };
+
+    const stats = await runTurn(deps, "investigate");
+    expect(stats.usage.input_tokens).toBe(27);
+    expect(stats.usage.output_tokens).toBe(13);
+    expect(stats.costUsd).not.toBeNull();
+    expect(stats.costUsd ?? 0).toBeGreaterThan(0.01);
+  });
+});

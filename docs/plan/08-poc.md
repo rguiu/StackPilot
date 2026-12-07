@@ -191,4 +191,19 @@ Current limits:
 - localhost token only, no TLS; one page, no fork/rewind/task graph;
 - `costUsd` is `null` when no pricing matches the model.
 
-Tests: 356 passing (added event-log, runtime, parallel-spawn, server, and CLI parsing tests).
+Tests: 356 at the POC commit; 366 after M0 hardening (event-log, runtime, parallel-spawn, server, policy, lock and CLI parsing tests).
+
+---
+
+## M0 hardening landed in this branch
+
+- **Subagent permission gate:** non-permitless child tools are blocked by default (`SubagentPolicy.allowedTools`). General subagents are read-only unless a caller explicitly allowlists a tool.
+- **No recursive agents:** the `Agent` tool is not advertised to children and is blocked at dispatch unless `allowNestedAgents` is explicitly enabled.
+- **Plan mode:** `Agent(explore)` is plan-safe; general Agent is refused. The mode reminder now says so.
+- **Delegated cost/usage:** `ToolResult` can carry usage/cost; the loop folds child usage and cost into `TurnStats`, `/usage` and the dollar meter.
+- **Single-writer sessions:** a PID/host lock (`.jsonl.lock`) rejects a second writer and reclaims stale locks from dead processes.
+- **Prompt rules:** no chained shell separators; `<system-reminder>` semantics.
+- **Docs drift:** README tool/test/cache-breakpoint claims corrected; `docs/OPTIMIZATION_IDEAS.md` updated.
+- **Tests:** 366 passing, including child-write denial, no-Agent-to-children, cost rollup, plan-safe Agent, and session-lock tests.
+
+Still open in M0: `--resume <id>` + `stackpilot ls` backed by an index, the 10-task benchmark script, and a focused Read-bounds test.

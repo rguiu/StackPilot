@@ -59,6 +59,8 @@ export function createRegistry(
     maxResultChars?: number;
     permitless?: boolean;
     parallelSafe?: boolean;
+    subagentPolicy?: import("../core/subagent.js").SubagentPolicy;
+    pricing?: Record<string, import("../config.js").ModelPricing>;
   },
 ): Registry {
   const todoState = { todos: [] as TodoItem[] };
@@ -183,6 +185,8 @@ export function createRegistry(
       maxResultChars: agentCfg.maxResultChars,
       permitless: agentCfg.permitless,
       parallelSafe: agentCfg.parallelSafe,
+      subagentPolicy: agentCfg.subagentPolicy,
+      pricing: agentCfg.pricing,
     });
     defs.push(agentTool);
     byName.set("Agent", agentTool);

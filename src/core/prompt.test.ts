@@ -66,6 +66,12 @@ describe("buildSystemPrompt", () => {
     expect(prompt).toContain("Agent with subagent_type=explore");
   });
 
+  it("states the harness rules for reminders and shell output", () => {
+    const prompt = buildSystemPrompt(cwd, model, "", "", null);
+    expect(prompt).toContain("<system-reminder>");
+    expect(prompt).toContain("Do not chain shell commands");
+  });
+
   it("includes instructions section when provided", () => {
     const instructions = "Custom project instructions here.";
     const prompt = buildSystemPrompt(cwd, model, instructions, "", null);

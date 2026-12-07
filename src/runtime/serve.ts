@@ -36,6 +36,8 @@ export async function runPocServe(args: CliArgs): Promise<void> {
     maxToolResultChars: appConfig.maxToolResultChars,
     workspaceRoot,
     subagentMaxIterations: appConfig.subagentMaxIterations,
+    pricing: appConfig.pricing,
+    subagentPolicy: { allowedTools: [] },
     runAgent: (sub, signal) => {
       const active = holder.runtime;
       if (!active) throw new Error("POC runtime is not ready");

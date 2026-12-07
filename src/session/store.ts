@@ -17,6 +17,7 @@ import {
   parseEventLines,
   type SessionEvent,
 } from "./events.js";
+import { acquireSessionLock } from "./lock.js";
 import { firstTextBlock } from "../util/message.js";
 
 export function projectSlug(cwd: string): string {
@@ -50,23 +51,42 @@ export class SessionStore {
   readonly path: string;
   private events: SessionEvent[];
   private writing = false;
+  private readonly releaseLock: () => void;
 
-  private constructor(path: string, sessionId: string, events: SessionEvent[]) {
+  private constructor(
+    path: string,
+    sessionId: string,
+    events: SessionEvent[],
+    releaseLock: () => void,
+  ) {
     this.path = path;
     this.sessionId = sessionId;
     this.events = events;
+    this.releaseLock = releaseLock;
   }
 
   static create(cwd: string, home?: string): SessionStore {
     const id = randomUUID();
     const dir = join(projectsDir(home), projectSlug(cwd));
     mkdirSync(dir, { recursive: true });
-    return new SessionStore(join(dir, `${id}.jsonl`), id, []);
+    const path = join(dir, `${id}.jsonl`);
+    return new SessionStore(path, id, [], acquireSessionLock(path));
   }
 
   static open(path: string): SessionStore {
-    const events = parseEventLines(readFileSync(path, "utf8"));
-    return new SessionStore(path, basename(path, ".jsonl"), events);
+    const release = acquireSessionLock(path);
+    try {
+      const events = parseEventLines(readFileSync(path, "utf8"));
+      return new SessionStore(path, basename(path, ".jsonl"), events, release);
+    } catch (err) {
+      release();
+      throw err;
+    }
+  }
+
+  // Release the single-writer lock. Optional: process exit also releases it.
+  close(): void {
+    this.releaseLock();
   }
 
   // Newest session file for a cwd, or null.

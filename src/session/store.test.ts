@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { firstUserText, SessionStore } from "./store.js";
+import { SessionLockedError } from "./lock.js";
 import type { SessionEvent } from "./events.js";
 import type { ContentBlock } from "../types.js";
 
@@ -38,6 +39,16 @@ describe("SessionStore.summariesFor", () => {
     expect(summaries[0]!.preview).toBe("add a TUI");
     expect(summaries[1]!.id).toBe(old.sessionId);
     expect(summaries[1]!.preview).toBe("fix the parser");
+  });
+});
+
+describe("SessionStore single-writer lock", () => {
+  it("rejects a second writer until the first store is closed", () => {
+    const store = newSession("lock me", new Date());
+    expect(() => SessionStore.open(store.path)).toThrow(SessionLockedError);
+    store.close();
+    const reopened = SessionStore.open(store.path);
+    reopened.close();
   });
 });
 
