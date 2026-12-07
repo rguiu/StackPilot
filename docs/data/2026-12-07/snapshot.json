@@ -2,7 +2,7 @@
   "source": {
     "tool": "ai-agent-profiler (aap)",
     "origin": "http://localhost:8080",
-    "note": "Trimmed aap HTTP API responses behind docs/session-health.html. Regenerate: scripts/session-health-report.py"
+    "note": "Trimmed aap HTTP API responses behind docs/session-health.html (snapshot through 12:57; the HTML also covers the 12:06-12:49 sessions and the failed HTML generations). The HTML is static; there is no generator script."
   },
   "sessions": [
     {

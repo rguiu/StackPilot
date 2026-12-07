@@ -6,6 +6,12 @@ evidence: [FAILURES_2026-12-07.md](FAILURES_2026-12-07.md) (faults) and
 [SESSION_REVIEW_2026-12-07.md](SESSION_REVIEW_2026-12-07.md) (the first
 14-request session). Raw data snapshot: [data/2026-12-07/snapshot.json](data/2026-12-07/snapshot.json).
 
+**Visual, updated version:** [session-health.html](session-health.html) — covers
+the 12:06–12:49 sessions (the two failed HTML generations, the Markdown fallback,
+and the accidental `exit` turn) that this 12:57 snapshot predates, and corrects
+the cache-break diagnosis: the $0.0497 loss was compaction bypassing paging, not
+`ReadMore`.
+
 Source: `ai-agent-profiler` at `http://localhost:8080`, read through its HTTP API,
 its NDJSON request traces and its SQLite. Snapshot taken 2026-12-07 12:57Z.
 
