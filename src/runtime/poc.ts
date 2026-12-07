@@ -429,6 +429,7 @@ export class PocRuntime {
       task: sub.description,
       model: this.model,
     });
+    child.status = "running";
     this.emitAgentStatus(child.id, "running");
 
     const turnId = randomUUID();
