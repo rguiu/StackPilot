@@ -29,8 +29,25 @@ import { modeReminder, type ModeState } from "./mode.js";
 
 export interface TurnIO {
   onText(delta: string): void;
-  onToolStart(name: string, input: Record<string, unknown>): void;
-  onToolEnd(name: string, output: string, isError: boolean): void;
+  onToolStart(
+    name: string,
+    input: Record<string, unknown>,
+    toolUseId?: string,
+  ): void;
+  onToolEnd(
+    name: string,
+    output: string,
+    isError: boolean,
+    toolUseId?: string,
+  ): void;
+  // Per-request usage reconciliation. Optional so existing terminal/headless
+  // adapters keep working; the runtime uses it to stream live cost/token
+  // events without waiting for the whole turn to finish.
+  onUsage?(
+    usage: UsageInfo,
+    costUsd: number | null,
+    model: string | null,
+  ): void;
   // Permission gate: resolved → allowed, optional denial reason.
   // Read-only tools bypass this entirely.
   permit(
@@ -190,6 +207,7 @@ export async function runTurn(
       (result.usage.input_tokens ?? 0) +
       (result.usage.cache_read_input_tokens ?? 0) +
       (result.usage.cache_creation_input_tokens ?? 0);
+    let requestCostUsd: number | null = null;
     if (deps.pricing && !priceIncomplete) {
       const rates = resolveRates(result.model, deps.pricing);
       if (rates === null) {
@@ -197,10 +215,11 @@ export async function runTurn(
         stats.costUsd = null;
         priceIncomplete = true;
       } else {
-        stats.costUsd =
-          (stats.costUsd ?? 0) + computeCostUsd(result.usage, rates);
+        requestCostUsd = computeCostUsd(result.usage, rates);
+        stats.costUsd = (stats.costUsd ?? 0) + requestCostUsd;
       }
     }
+    io.onUsage?.(result.usage, requestCostUsd, result.model);
     const verdict = deps.ledger?.afterResponse(result.usage);
     if (verdict?.note) stats.notes.push(verdict.note);
 
@@ -484,7 +503,7 @@ async function dispatchTool(
     }
   }
 
-  io.onToolStart(use.name, use.input);
+  io.onToolStart(use.name, use.input, use.id);
   const { output, isError } = await executeToolWithPolicies(
     def,
     use.input,
@@ -492,7 +511,7 @@ async function dispatchTool(
     deps.sessionState,
     deps.registry.workspaceRoot,
   );
-  io.onToolEnd(use.name, output, isError);
+  io.onToolEnd(use.name, output, isError, use.id);
 
   const postResults = await runHook(
     "post_tool",

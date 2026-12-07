@@ -46,6 +46,10 @@ export ANTHROPIC_API_KEY=sk-ant-...
 # Interactive REPL
 stackpilot
 
+# Read-only multi-agent investigation console (POC)
+stackpilot serve
+# → opens a local page; explore agents run in parallel with live status/cost
+
 # One-shot (headless)
 stackpilot -p "What does src/core/loop.ts do?"
 

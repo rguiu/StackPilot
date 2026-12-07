@@ -1,6 +1,7 @@
 // Subagent: isolated context sidechain. Shares the transport and tool
-// registry with the parent but runs in its own message array. Ephemeral
-// turns — not stored in the session tree.
+// registry with the parent but runs in its own message array. By default the
+// turns are ephemeral; a runtime can pass hooks.store to persist the child as
+// a first-class session (and hooks to stream its events).
 
 import { toolUses, accumulateUsage, textOf } from "../util/message.js";
 import type { ContentBlock, ToolResultBlock } from "../types.js";
@@ -10,8 +11,11 @@ import type {
   MessagesRequest,
   StreamResult,
   TransportConfig,
+  UsageInfo,
 } from "../transport/anthropic.js";
 import { applyCacheControl } from "./cache.js";
+import { reduce } from "./reducer.js";
+import type { SessionStore } from "../session/store.js";
 import {
   pageToolResults,
   deduplicateReadResult,
@@ -26,16 +30,41 @@ export interface SubagentConfig {
   model?: string;
 }
 
+export interface SubagentUsage {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_input_tokens: number;
+  cache_creation_input_tokens: number;
+}
+
+export interface SubagentHooks {
+  // Persist the child conversation. When provided, every user/assistant event
+  // is appended to the child store, making the subagent inspectable and
+  // resumable like a first-class session.
+  store?: SessionStore;
+  onText?: (delta: string) => void;
+  onToolStart?: (
+    name: string,
+    input: Record<string, unknown>,
+    toolUseId: string,
+  ) => void;
+  onToolEnd?: (
+    name: string,
+    output: string,
+    isError: boolean,
+    toolUseId: string,
+  ) => void;
+  onUsage?: (usage: UsageInfo, model: string | null) => void;
+}
+
 export interface SubagentResult {
   text: string;
   toolCalls: number;
-  usage: {
-    input_tokens: number;
-    output_tokens: number;
-    cache_read_input_tokens: number;
-    cache_creation_input_tokens: number;
-  };
+  usage: SubagentUsage;
   abort: string | null;
+  // Set by a runtime that prices child usage; the default runner leaves it
+  // undefined.
+  costUsd?: number | null;
 }
 
 const EXPLORE_SYSTEM = [
@@ -95,6 +124,7 @@ export async function runSubagent(
   // the caller-provided default. TODO: evaluate real-world subagent
   // session lengths to pick a better default than the current 80.
   maxIterations?: number,
+  hooks?: SubagentHooks,
 ): Promise<SubagentResult> {
   const subConfig = sub.model ? { ...config, model: sub.model } : config;
   const system =
@@ -104,6 +134,19 @@ export async function runSubagent(
   const messages: { role: "user" | "assistant"; content: ContentBlock[] }[] = [
     { role: "user", content: [{ type: "text", text: sub.prompt }] },
   ];
+
+  let leaf = hooks?.store ? reduce(hooks.store.all()).leafUuid : null;
+  if (hooks?.store) {
+    const event = hooks.store.append({
+      type: "user",
+      parentUuid: leaf,
+      message: {
+        role: "user",
+        content: [{ type: "text", text: sub.prompt }],
+      },
+    });
+    leaf = event.uuid ?? null;
+  }
 
   const usage = {
     input_tokens: 0,
@@ -127,13 +170,29 @@ export async function runSubagent(
     const result = await stream(
       subConfig,
       applyCacheControl(system, tools, view, subConfig.cacheTtl),
-      onText ?? (() => {}),
+      (delta) => {
+        onText?.(delta);
+        hooks?.onText?.(delta);
+      },
       signal,
     );
 
     accumulateUsage(usage, result.usage);
+    hooks?.onUsage?.(result.usage, result.model);
 
     messages.push({ role: "assistant", content: result.content });
+    if (hooks?.store) {
+      const event = hooks.store.append({
+        type: "assistant",
+        parentUuid: leaf,
+        message: {
+          role: "assistant",
+          content: result.content,
+          usage: result.usage,
+        },
+      });
+      leaf = event.uuid ?? null;
+    }
 
     const uses = toolUses(result.content);
     if (result.stopReason !== "tool_use" || uses.length === 0) break;
@@ -160,6 +219,7 @@ export async function runSubagent(
         });
         continue;
       }
+      hooks?.onToolStart?.(use.name, use.input, use.id);
       const toolResult = await executeTool(def, use.input, cwd);
       let output = toolResult.output;
       if (use.name === "Read" && !toolResult.isError && sessionState) {
@@ -168,11 +228,13 @@ export async function runSubagent(
           output = deduplicateReadResult(filePath, output, sessionState);
         }
       }
+      const isError = toolResult.isError === true;
+      hooks?.onToolEnd?.(use.name, output, isError, use.id);
       results.push({
         tool_use_id: use.id,
         type: "tool_result",
         content: output,
-        ...(toolResult.isError === true ? { is_error: true } : {}),
+        ...(isError ? { is_error: true } : {}),
       });
     }
 
@@ -180,6 +242,14 @@ export async function runSubagent(
       role: "user",
       content: results,
     });
+    if (hooks?.store) {
+      const event = hooks.store.append({
+        type: "user",
+        parentUuid: leaf,
+        message: { role: "user", content: results },
+      });
+      leaf = event.uuid ?? null;
+    }
   }
 
   let text = "";

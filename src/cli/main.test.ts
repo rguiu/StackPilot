@@ -28,6 +28,13 @@ describe("parseArgs", () => {
     expect(a.json).toBe(true);
     expect(a.tools).toEqual(["Read", "Bash", "Grep"]);
   });
+
+  it("parses the serve command and port", () => {
+    const a = parseArgs(["serve", "--port", "4321"]);
+    expect(a.command).toBe("serve");
+    expect(a.port).toBe(4321);
+    expect(a.prompt).toBeUndefined();
+  });
 });
 
 describe("versionString", () => {

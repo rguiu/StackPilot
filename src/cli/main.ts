@@ -24,6 +24,7 @@ import {
 import { discoverSkills, formatAvailableSkills } from "../tools/skill.js";
 import { streamWithRetry } from "../transport/anthropic.js";
 import { runApp } from "../tui/app.js";
+import { runPocServe } from "../runtime/serve.js";
 import { runHook, logHookResult } from "../core/hooks.js";
 import { openMemoryDb, storeSessionMeta } from "../tools/memory.js";
 import type { SessionState } from "../core/policies.js";
@@ -130,6 +131,11 @@ async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   if (args.version) {
     process.stdout.write(versionString() + "\n");
+    return;
+  }
+
+  if (args.command === "serve") {
+    await runPocServe(args);
     return;
   }
 

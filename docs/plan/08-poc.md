@@ -2,7 +2,7 @@
 
 ## POC in one line
 
-A **read-only multi-agent investigation console**: start it in plan mode, ask a question in the browser, watch three explore agents run in parallel with live status/cost, click into their persisted child sessions, and reload the UI without losing events.
+A **read-only multi-agent investigation console**: start it read-only, ask a question in the browser, watch three explore agents run in parallel with live status/cost, click into their persisted child sessions, and reload the UI without losing events.
 
 That is enough to prove the three riskiest assumptions in this plan — the evented runtime, agents-as-child-sessions, and a UI over an event stream — without first solving the full permission model.
 
@@ -21,7 +21,7 @@ That is enough to prove the three riskiest assumptions in this plan — the even
 ## Demo script
 
 ```bash
-stackpilot serve --plan
+stackpilot serve
 # → local URL + one-time token
 ```
 
@@ -73,7 +73,7 @@ No writes, no permission prompts, no workflow editor.
 
 ### 4. Server + UI (2 days)
 
-- `stackpilot serve --plan` starts an HTTP server on `127.0.0.1` with a one-time token.
+- `stackpilot serve` starts an HTTP server on `127.0.0.1` with a one-time token.
 - `POST /prompt`, `POST /interrupt`, `GET /events?after=<seq>`, `GET /sessions/:id`, `GET /agents`.
 - One page, no framework build step: plain HTML/JS or a tiny Svelte/Vite app.
 - Views for the POC:
@@ -169,3 +169,26 @@ docs/plan/08-poc.md            this file
 5. **M4** — the full control-plane UI (composer, approval inbox, cost dashboards, branch tree).
 
 The POC is the smallest thing that makes the rest worth building. If it fails, it fails cheaply and tells you which assumption is wrong.
+
+---
+
+## Implementation notes (branch `feat/poc-agent-runtime-ui`)
+
+Shipped:
+
+- `src/runtime/events.ts` — typed `EngineEvent`, sequenced append-only log, subscribe/replay.
+- `src/runtime/poc.ts` — `PocRuntime`, `runTurn` event adapter, child explore sessions, cost rollup, snapshot/interrupt.
+- `src/runtime/poc-server.ts` — local HTTP + SSE server, one-page UI, one-time token, reconnect via SSE ids.
+- `src/runtime/serve.ts` — `stackpilot serve [--port N]` wiring: read-only registry (`Read`, `Grep`, `Glob`, `Agent`), explore-only, Agent promptless/parallel.
+- `src/core/subagent.ts` — optional `SubagentHooks` (child store + events) without changing the default ephemeral behavior.
+- `src/core/loop.ts` — `onUsage` + `toolUseId` in `TurnIO`, additive.
+- `src/tools/agent.ts` — pluggable `runAgent`, allowed subagent types, result cap, cost in the summary.
+
+Current limits:
+
+- one main session per `serve` process; no session picker/attach;
+- child sessions are persisted JSONL but the POC does not resume them after a process restart (the event log does replay);
+- localhost token only, no TLS; one page, no fork/rewind/task graph;
+- `costUsd` is `null` when no pricing matches the model.
+
+Tests: 356 passing (added event-log, runtime, parallel-spawn, server, and CLI parsing tests).

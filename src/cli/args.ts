@@ -14,6 +14,9 @@ export interface CliArgs {
   json: boolean;
   version: boolean;
   mode?: SessionMode;
+  // `stackpilot serve` starts the local POC server. Omitted for normal runs.
+  command?: "serve";
+  port?: number;
 }
 
 export function parseArgs(argv: string[]): CliArgs {
@@ -24,6 +27,10 @@ export function parseArgs(argv: string[]): CliArgs {
     version: false,
   };
   const rest = [...argv];
+  if (rest[0] === "serve") {
+    args.command = "serve";
+    rest.shift();
+  }
   while (rest.length > 0) {
     const a = rest.shift() as string;
     if (a === "-p" || a === "--print") {
@@ -38,6 +45,14 @@ export function parseArgs(argv: string[]): CliArgs {
       args.yolo = true;
     } else if (a === "--model") {
       args.model = rest.shift();
+    } else if (a === "--port") {
+      const raw = rest.shift() ?? "";
+      const port = Number(raw);
+      if (!Number.isInteger(port) || port < 0 || port > 65_535) {
+        console.error(`invalid port: ${raw}`);
+        process.exit(2);
+      }
+      args.port = port;
     } else if (a === "--tools") {
       args.tools = (rest.shift() ?? "")
         .split(",")

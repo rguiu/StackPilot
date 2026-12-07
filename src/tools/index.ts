@@ -11,7 +11,7 @@ import { createTodoTool, type TodoItem } from "./todo.js";
 import { createSkillTool, type SkillInfo } from "./skill.js";
 import { createSearchMemoryTool, createSearchFilesTool } from "./memory.js";
 import { createReadMoreTool } from "./readmore.js";
-import { createAgentTool } from "./agent.js";
+import { createAgentTool, type AgentRunner } from "./agent.js";
 import type { SessionState } from "../core/policies.js";
 import type {
   TransportConfig,
@@ -54,6 +54,11 @@ export function createRegistry(
     maxToolResultChars?: number;
     workspaceRoot?: string;
     subagentMaxIterations?: number;
+    runAgent?: AgentRunner;
+    allowedSubagentTypes?: readonly string[];
+    maxResultChars?: number;
+    permitless?: boolean;
+    parallelSafe?: boolean;
   },
 ): Registry {
   const todoState = { todos: [] as TodoItem[] };
@@ -173,6 +178,11 @@ export function createRegistry(
       sessionState,
       maxToolResultChars: agentCfg.maxToolResultChars,
       subagentMaxIterations: agentCfg.subagentMaxIterations,
+      runAgent: agentCfg.runAgent,
+      allowedSubagentTypes: agentCfg.allowedSubagentTypes,
+      maxResultChars: agentCfg.maxResultChars,
+      permitless: agentCfg.permitless,
+      parallelSafe: agentCfg.parallelSafe,
     });
     defs.push(agentTool);
     byName.set("Agent", agentTool);
