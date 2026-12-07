@@ -25,7 +25,8 @@ and [fixtures/traces/](fixtures/traces/) for the golden traces.
 ledger, auto-compaction, dollar cost meter, hooks, session memory, and a TUI
 with markdown rendering. P3b context policies (tool-result paging, read
 deduplication, stack eviction) give stack control that Claude Code doesn't
-expose. See [docs/PLAN.md](docs/PLAN.md) for the roadmap and
+expose. See [docs/plan/](docs/plan/) for the current evaluation and forward
+plan, [docs/PLAN.md](docs/PLAN.md) for the historical roadmap, and
 [OPTIMIZATION_IDEAS.md](docs/OPTIMIZATION_IDEAS.md) for what's next.
 
 ```bash
@@ -256,7 +257,8 @@ Requires Node >= 20. ESM, strict mode. Runtime deps: `@clack/prompts`, `smol-tom
 
 ## Docs
 
-- [PLAN.md](docs/PLAN.md) — roadmap, decisions, phase breakdown
+- [plan/](docs/plan/) — current evaluation, architecture, sessions/fork, agent UI, roadmap, and OpenCode aap findings
+- [PLAN.md](docs/PLAN.md) — historical roadmap, decisions, phase breakdown
 - [IMPLEMENTATION.md](docs/IMPLEMENTATION.md) — architecture reference
 - [CHANGELOG.md](docs/CHANGELOG.md) — chronological feature log
 - [OPTIMIZATION_IDEAS.md](docs/OPTIMIZATION_IDEAS.md) — cache/tool/provider ideas

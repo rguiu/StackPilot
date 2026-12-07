@@ -9,6 +9,9 @@ TypeScript, instrumented from day 1 through the
 tree, caching, compaction), measure everything, and win on context-stack
 control + cost routing — not on feature count.
 
+> **Historical document.** This is the original roadmap through P5. For the
+> current evaluation and forward plan, see [plan/README.md](plan/README.md).
+
 ## Decisions
 
 | Decision      | Choice                                                     |
