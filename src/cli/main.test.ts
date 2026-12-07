@@ -35,6 +35,12 @@ describe("parseArgs", () => {
     expect(a.port).toBe(4321);
     expect(a.prompt).toBeUndefined();
   });
+
+  it("parses ls, --all, and --resume", () => {
+    expect(parseArgs(["ls"]).command).toBe("ls");
+    expect(parseArgs(["ls", "--all"]).all).toBe(true);
+    expect(parseArgs(["--resume", "abc123"]).resume).toBe("abc123");
+  });
 });
 
 describe("versionString", () => {

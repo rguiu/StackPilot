@@ -56,6 +56,13 @@ stackpilot -p "What does src/core/loop.ts do?"
 # Resume last session
 stackpilot -c
 
+# List sessions (this project / all projects)
+stackpilot ls
+stackpilot ls --all
+
+# Resume a specific session by id
+stackpilot --resume <session-id>
+
 # Skip permission prompts
 stackpilot --yolo
 

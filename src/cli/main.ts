@@ -29,7 +29,7 @@ import { runHook, logHookResult } from "../core/hooks.js";
 import { openMemoryDb, storeSessionMeta } from "../tools/memory.js";
 import type { SessionState } from "../core/policies.js";
 import { parseArgs, versionString } from "./args.js";
-import { openStore, pickSession } from "./session.js";
+import { listSessions, openStore, pickSession } from "./session.js";
 import type { RunDeps } from "./io.js";
 import { runHeadless, runRepl } from "./io.js";
 
@@ -76,7 +76,7 @@ function setupDeps(args: ReturnType<typeof parseArgs>) {
   const store =
     args.continue_ && args.prompt === undefined && interactiveTty
       ? pickSession(cwd)
-      : openStore(cwd, args.continue_);
+      : openStore(cwd, args.continue_, args.resume);
 
   return {
     appConfig,
@@ -137,6 +137,11 @@ async function main(): Promise<void> {
 
   if (args.command === "serve") {
     await runPocServe(args);
+    return;
+  }
+
+  if (args.command === "ls") {
+    listSessions(process.cwd(), args.all === true);
     return;
   }
 

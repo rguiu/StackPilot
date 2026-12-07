@@ -191,7 +191,7 @@ Current limits:
 - localhost token only, no TLS; one page, no fork/rewind/task graph;
 - `costUsd` is `null` when no pricing matches the model.
 
-Tests: 356 at the POC commit; 366 after M0 hardening (event-log, runtime, parallel-spawn, server, policy, lock and CLI parsing tests).
+Tests: 356 at the POC commit; 369 after M0 hardening (event-log, runtime, parallel-spawn, server, policy, lock, resume/list and CLI parsing tests).
 
 ---
 
@@ -203,7 +203,8 @@ Tests: 356 at the POC commit; 366 after M0 hardening (event-log, runtime, parall
 - **Delegated cost/usage:** `ToolResult` can carry usage/cost; the loop folds child usage and cost into `TurnStats`, `/usage` and the dollar meter.
 - **Single-writer sessions:** a PID/host lock (`.jsonl.lock`) rejects a second writer and reclaims stale locks from dead processes.
 - **Prompt rules:** no chained shell separators; `<system-reminder>` semantics.
+- **Sessions:** `stackpilot ls`, `ls --all`, and `--resume <id>` (current project), backed by the existing summary scan; runtime sidecars are excluded from the list.
 - **Docs drift:** README tool/test/cache-breakpoint claims corrected; `docs/OPTIMIZATION_IDEAS.md` updated.
-- **Tests:** 366 passing, including child-write denial, no-Agent-to-children, cost rollup, plan-safe Agent, and session-lock tests.
+- **Tests:** 369 passing, including child-write denial, no-Agent-to-children, cost rollup, plan-safe Agent, session-lock, resume/list, and sidecar-filtering tests.
 
-Still open in M0: `--resume <id>` + `stackpilot ls` backed by an index, the 10-task benchmark script, and a focused Read-bounds test.
+Still open in M0: the 10-task benchmark script and a focused large-Read bounds test.

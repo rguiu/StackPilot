@@ -46,6 +46,40 @@ export function firstUserText(events: readonly SessionEvent[]): string | null {
   return null;
 }
 
+function summariesIn(dir: string): SessionSummary[] {
+  let entries: string[];
+  try {
+    entries = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const out: SessionSummary[] = [];
+  for (const entry of entries) {
+    if (!entry.endsWith(".jsonl")) continue;
+    // Runtime/event sidecars share the project directory; they are not
+    // conversation sessions and must not appear in pickers or `ls`.
+    if (entry.endsWith(".runtime.jsonl") || entry.endsWith(".events.jsonl")) {
+      continue;
+    }
+    const path = join(dir, entry);
+    let mtimeMs: number;
+    let events: SessionEvent[];
+    try {
+      mtimeMs = statSync(path).mtimeMs;
+      events = parseEventLines(readFileSync(path, "utf8"));
+    } catch {
+      continue; // unreadable session file — skip, don't crash the picker
+    }
+    out.push({
+      path,
+      id: basename(entry, ".jsonl"),
+      mtimeMs,
+      preview: firstUserText(events),
+    });
+  }
+  return out;
+}
+
 export class SessionStore {
   readonly sessionId: string;
   readonly path: string;
@@ -98,33 +132,36 @@ export class SessionStore {
   // All sessions for a cwd, newest first, with a preview of the first user
   // prompt (for resume pickers).
   static summariesFor(cwd: string, home?: string): SessionSummary[] {
-    const dir = join(projectsDir(home), projectSlug(cwd));
-    let entries: string[];
+    return summariesIn(join(projectsDir(home), projectSlug(cwd)));
+  }
+
+  // All sessions across every project on this machine, newest first.
+  static allSummaries(home?: string): SessionSummary[] {
+    const root = projectsDir(home);
+    let entries: import("node:fs").Dirent[];
     try {
-      entries = readdirSync(dir);
+      entries = readdirSync(root, { withFileTypes: true });
     } catch {
       return [];
     }
     const out: SessionSummary[] = [];
-    for (const e of entries) {
-      if (!e.endsWith(".jsonl")) continue;
-      const path = join(dir, e);
-      let mtimeMs: number;
-      let events: SessionEvent[];
-      try {
-        mtimeMs = statSync(path).mtimeMs;
-        events = parseEventLines(readFileSync(path, "utf8"));
-      } catch {
-        continue; // unreadable session file — skip, don't crash the picker
-      }
-      out.push({
-        path,
-        id: basename(e, ".jsonl"),
-        mtimeMs,
-        preview: firstUserText(events),
-      });
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      out.push(...summariesIn(join(root, entry.name)));
     }
     return out.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  }
+
+  // Find a session id in the current project (resume by id).
+  static findBySessionId(
+    id: string,
+    cwd: string,
+    home?: string,
+  ): string | null {
+    return (
+      SessionStore.summariesFor(cwd, home).find((s) => s.id === id)?.path ??
+      null
+    );
   }
 
   all(): readonly SessionEvent[] {
