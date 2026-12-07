@@ -132,3 +132,11 @@ inputPerMTok = 15.0
 outputPerMTok = 75.0
 cacheInputPerMTok = 1.50
 cacheWritePerMTok = 18.75
+
+# Ollama Cloud / OpenAI-compatible models are subscription-based. If you want
+# a dollar estimate, add their per-token rates here (keyed by the model id the
+# server reports, e.g. "deepseek-v4.1-flash"). Usage/cache are shown either way.
+# [pricing."deepseek-v4.1-flash"]
+# inputPerMTok = 0.27
+# outputPerMTok = 1.10
+# cacheInputPerMTok = 0.07

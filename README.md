@@ -82,6 +82,25 @@ stackpilot --version
 > `stackpilot --version` prints the git commit the running binary was built
 > from — if it doesn't match your checkout's HEAD, re-run `npm run build`.
 
+### Ollama / OpenAI-compatible
+
+If no Anthropic key is set but `OLLAMA_BASE_URL` is present, StackPilot uses
+the OpenAI-compatible `/chat/completions` transport automatically:
+
+```bash
+export OLLAMA_BASE_URL=http://127.0.0.1:11434/v1
+export STACKPILOT_MODEL=deepseek-v4.1-flash:cloud
+stackpilot
+```
+
+The same works through a local aap proxy (`OLLAMA_BASE_URL=http://127.0.0.1:8080/v1`).
+`STACKPILOT_PROVIDER=ollama` (or `openai`) forces this transport even when an
+Anthropic key is present. `OLLAMA_API_KEY` / `OPENAI_API_KEY` are optional and
+are sent as `Authorization: Bearer …` when set. Tool calls, streaming and
+provider-reported cached tokens are supported. Dollar cost is shown only when a
+matching `[pricing."<model>"]` table exists; Ollama Cloud is subscription-based,
+so usage is still reported without a dollar amount.
+
 ### Amazon Bedrock
 
 StackPilot speaks the Bedrock wire protocol (AWS binary event-stream) in

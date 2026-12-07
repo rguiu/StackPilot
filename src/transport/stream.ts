@@ -32,7 +32,7 @@ export const DEFAULT_RETRY: RetryConfig = {
   maxDelayMs: 30_000,
 };
 
-export type Provider = "anthropic" | "bedrock";
+export type Provider = "anthropic" | "bedrock" | "openai";
 
 export interface TransportConfig {
   baseUrl: string;

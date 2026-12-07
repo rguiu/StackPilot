@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { TransportConfig } from "../transport/anthropic.js";
 import { DEFAULT_RETRY } from "../transport/anthropic.js";
-import { ConfigError, DEFAULT_MODEL } from "./types.js";
+import { ConfigError, DEFAULT_MODEL, DEFAULT_OLLAMA_MODEL } from "./types.js";
 
 export function configPath(
   env: NodeJS.ProcessEnv,
@@ -88,11 +88,24 @@ export function resolveConfig(
 ): TransportConfig {
   const env = effectiveEnv(processEnv, home);
   const bedrock = useBedrock(env);
-
   const apiKey = env.ANTHROPIC_API_KEY ?? "";
-  if (!bedrock && !apiKey) {
+  const explicitProvider = env.STACKPILOT_PROVIDER?.trim().toLowerCase();
+  const ollamaBase = env.OLLAMA_BASE_URL;
+  const openaiBase = ollamaBase ?? env.OPENAI_BASE_URL;
+  // Auto-select OpenAI-compatible when there is no Anthropic key but an
+  // Ollama/OpenAI base URL is configured. This is what lets `stackpilot` work
+  // against a local Ollama daemon (or aap's /v1 route) with no Anthropic key.
+  const useOpenAI =
+    explicitProvider === "openai" ||
+    explicitProvider === "ollama" ||
+    (explicitProvider !== "anthropic" &&
+      !bedrock &&
+      !apiKey &&
+      openaiBase !== undefined);
+
+  if (!bedrock && !useOpenAI && !apiKey) {
     throw new ConfigError(
-      "no API key: set ANTHROPIC_API_KEY or add it to the env block of ~/.claude/settings.json",
+      "no API key: set ANTHROPIC_API_KEY, OLLAMA_BASE_URL (Ollama/OpenAI-compatible), or add one to ~/.claude/settings.json",
     );
   }
 
@@ -101,6 +114,25 @@ export function resolveConfig(
     env.STACKPILOT_MODEL ??
     env.ANTHROPIC_MODEL ??
     DEFAULT_MODEL;
+
+  if (useOpenAI) {
+    const model =
+      overrides.model ??
+      env.STACKPILOT_MODEL ??
+      env.OLLAMA_MODEL ??
+      env.OPENAI_MODEL ??
+      (ollamaBase ? DEFAULT_OLLAMA_MODEL : "gpt-4o-mini");
+    return {
+      baseUrl: (openaiBase ?? "http://127.0.0.1:11434/v1").replace(/\/$/, ""),
+      apiKey: env.OLLAMA_API_KEY ?? env.OPENAI_API_KEY ?? "",
+      model,
+      maxTokens: 8192,
+      retry: DEFAULT_RETRY,
+      provider: "openai",
+      cheapModel: env.STACKPILOT_CHEAP_MODEL ?? env.OLLAMA_MODEL ?? undefined,
+      thinkingBudgetTokens: undefined,
+    };
+  }
 
   if (bedrock) {
     const baseUrl = (

@@ -14,6 +14,7 @@ import {
   DEFAULT_CACHE_PREWARM_IDLE_MS,
   DEFAULT_COMPACT_SUMMARY_MAX_CHARS,
   DEFAULT_MAX_ITERATIONS,
+  DEFAULT_OLLAMA_MODEL,
   DEFAULT_SUBAGENT_MAX_ITERATIONS,
   DEFAULT_TOOL_CONTRACTION_ROUNDS,
   loadAppConfig,
@@ -36,6 +37,47 @@ function env(configFile: string): NodeJS.ProcessEnv {
     STACKPILOT_CONFIG: join(dir, configFile),
   };
 }
+
+describe("resolveConfig OpenAI-compatible selection", () => {
+  it("auto-selects Ollama when no Anthropic key is present", () => {
+    const cfg = resolveConfig(
+      { OLLAMA_BASE_URL: "http://127.0.0.1:8080/v1" },
+      {},
+      dir,
+    );
+    expect(cfg.provider).toBe("openai");
+    expect(cfg.baseUrl).toBe("http://127.0.0.1:8080/v1");
+    expect(cfg.model).toBe(DEFAULT_OLLAMA_MODEL);
+    expect(cfg.apiKey).toBe("");
+  });
+
+  it("honors an explicit model and provider", () => {
+    const cfg = resolveConfig(
+      {
+        OLLAMA_BASE_URL: "http://127.0.0.1:8080/v1",
+        STACKPILOT_PROVIDER: "ollama",
+        STACKPILOT_MODEL: "deepseek-custom",
+      },
+      {},
+      dir,
+    );
+    expect(cfg.provider).toBe("openai");
+    expect(cfg.model).toBe("deepseek-custom");
+  });
+
+  it("does not silently switch when Anthropic is forced", () => {
+    expect(() =>
+      resolveConfig(
+        {
+          OLLAMA_BASE_URL: "http://127.0.0.1:8080/v1",
+          STACKPILOT_PROVIDER: "anthropic",
+        },
+        {},
+        dir,
+      ),
+    ).toThrow(ConfigError);
+  });
+});
 
 describe("loadAppConfig", () => {
   it("applies defaults when the file is missing", () => {

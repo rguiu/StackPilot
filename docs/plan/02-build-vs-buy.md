@@ -69,26 +69,26 @@ The nuance for the "build on" decision: OpenCode's design is a great reference, 
 
 ## Comparison matrix
 
-| Concern               | StackPilot today          | Claude Code                            | OpenCode V2          | Pi 1.0               |
-| --------------------- | ------------------------- | -------------------------------------- | -------------------- | -------------------- |
-| Loop                  | Own, pure-ish, injectable | Closed                                 | Own                  | Own                  |
-| Message-stack control | **Best exposed**          | None                                   | Limited/public API   | Limited              |
-| Cache observability   | **Fingerprint ledger**    | Hidden                                 | Provider config only | Not the focus        |
-| Session tree          | Data model only           | Yes + picker                           | Yes + fork/revert    | Yes + `/tree`        |
-| Fork                  | No                        | Rewind/checkpoints; fork via subagents | Yes (API)            | Yes (tree)           |
-| Resume by id          | No                        | Yes (picker)                           | Yes                  | Yes                  |
-| Subagents             | Ephemeral, invisible      | Deep, safe, background                 | Jobs/subagents       | Extensions/packages  |
-| Active-agent UI       | No                        | Agent view / background                | Desktop/web          | TUI + packages       |
-| Permissions           | Tool-name allowlist       | Argument rules + modes                 | Rules + broker       | Extensions           |
-| Worktrees             | No                        | Yes                                    | Yes                  | Via extensions       |
-| MCP                   | No                        | Yes                                    | Yes                  | Yes                  |
-| LSP                   | No                        | Yes                                    | Yes (config)         | Via extensions?      |
-| Providers             | Anthropic + Bedrock       | Anthropic                              | Many                 | 15+                  |
-| Extensibility         | Hooks + skills            | Plugins/hooks/skills/MCP               | Plugins/MCP          | Extensions/packages  |
-| Server/daemon         | No                        | Background agents                      | **Yes**              | RPC/SDK              |
-| Event stream          | No                        | Internal                               | **Yes**              | Events in extensions |
-| Install story         | `npm link`                | Mature                                 | Mature               | Mature               |
-| License               | MIT                       | Closed                                 | MIT                  | MIT                  |
+| Concern               | StackPilot today             | Claude Code                            | OpenCode V2          | Pi 1.0               |
+| --------------------- | ---------------------------- | -------------------------------------- | -------------------- | -------------------- |
+| Loop                  | Own, pure-ish, injectable    | Closed                                 | Own                  | Own                  |
+| Message-stack control | **Best exposed**             | None                                   | Limited/public API   | Limited              |
+| Cache observability   | **Fingerprint ledger**       | Hidden                                 | Provider config only | Not the focus        |
+| Session tree          | Data model only              | Yes + picker                           | Yes + fork/revert    | Yes + `/tree`        |
+| Fork                  | No                           | Rewind/checkpoints; fork via subagents | Yes (API)            | Yes (tree)           |
+| Resume by id          | No                           | Yes (picker)                           | Yes                  | Yes                  |
+| Subagents             | Ephemeral, invisible         | Deep, safe, background                 | Jobs/subagents       | Extensions/packages  |
+| Active-agent UI       | No                           | Agent view / background                | Desktop/web          | TUI + packages       |
+| Permissions           | Tool-name allowlist          | Argument rules + modes                 | Rules + broker       | Extensions           |
+| Worktrees             | No                           | Yes                                    | Yes                  | Via extensions       |
+| MCP                   | No                           | Yes                                    | Yes                  | Yes                  |
+| LSP                   | No                           | Yes                                    | Yes (config)         | Via extensions?      |
+| Providers             | Anthropic + Bedrock + OpenAI | Anthropic                              | Many                 | 15+                  |
+| Extensibility         | Hooks + skills               | Plugins/hooks/skills/MCP               | Plugins/MCP          | Extensions/packages  |
+| Server/daemon         | No                           | Background agents                      | **Yes**              | RPC/SDK              |
+| Event stream          | No                           | Internal                               | **Yes**              | Events in extensions |
+| Install story         | `npm link`                   | Mature                                 | Mature               | Mature               |
+| License               | MIT                          | Closed                                 | MIT                  | MIT                  |
 
 ---
 
