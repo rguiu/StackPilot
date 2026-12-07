@@ -132,7 +132,9 @@ export class SessionStore {
   // All sessions for a cwd, newest first, with a preview of the first user
   // prompt (for resume pickers).
   static summariesFor(cwd: string, home?: string): SessionSummary[] {
-    return summariesIn(join(projectsDir(home), projectSlug(cwd)));
+    return summariesIn(join(projectsDir(home), projectSlug(cwd))).sort(
+      (a, b) => b.mtimeMs - a.mtimeMs,
+    );
   }
 
   // All sessions across every project on this machine, newest first.

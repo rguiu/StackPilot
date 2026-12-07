@@ -23,6 +23,7 @@ That is enough to prove the three riskiest assumptions in this plan — the even
 ```bash
 stackpilot serve
 # → local URL + one-time token
+# no API key? `stackpilot serve --demo` uses a scripted model
 ```
 
 In the browser:
@@ -179,7 +180,7 @@ Shipped:
 - `src/runtime/events.ts` — typed `EngineEvent`, sequenced append-only log, subscribe/replay.
 - `src/runtime/poc.ts` — `PocRuntime`, `runTurn` event adapter, child explore sessions, cost rollup, snapshot/interrupt.
 - `src/runtime/poc-server.ts` — local HTTP + SSE server, one-page UI, one-time token, reconnect via SSE ids.
-- `src/runtime/serve.ts` — `stackpilot serve [--port N]` wiring: read-only registry (`Read`, `Grep`, `Glob`, `Agent`), explore-only, Agent promptless/parallel.
+- `src/runtime/serve.ts` — `stackpilot serve [--port N] [--demo]` wiring: read-only registry (`Read`, `Grep`, `Glob`, `Agent`), explore-only, Agent promptless/parallel.
 - `src/core/subagent.ts` — optional `SubagentHooks` (child store + events) without changing the default ephemeral behavior.
 - `src/core/loop.ts` — `onUsage` + `toolUseId` in `TurnIO`, additive.
 - `src/tools/agent.ts` — pluggable `runAgent`, allowed subagent types, result cap, cost in the summary.

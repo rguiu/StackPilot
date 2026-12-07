@@ -40,6 +40,7 @@ describe("parseArgs", () => {
     expect(parseArgs(["ls"]).command).toBe("ls");
     expect(parseArgs(["ls", "--all"]).all).toBe(true);
     expect(parseArgs(["--resume", "abc123"]).resume).toBe("abc123");
+    expect(parseArgs(["serve", "--demo"]).demo).toBe(true);
   });
 });
 

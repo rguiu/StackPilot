@@ -50,6 +50,9 @@ stackpilot
 stackpilot serve
 # → opens a local page; explore agents run in parallel with live status/cost
 
+# Same console with a scripted model (no API key needed)
+stackpilot serve --demo
+
 # One-shot (headless)
 stackpilot -p "What does src/core/loop.ts do?"
 

@@ -20,6 +20,7 @@ export interface CliArgs {
   port?: number;
   resume?: string;
   all?: boolean;
+  demo?: boolean;
 }
 
 export function parseArgs(argv: string[]): CliArgs {
@@ -53,6 +54,8 @@ export function parseArgs(argv: string[]): CliArgs {
       args.resume = id;
     } else if (a === "--all") {
       args.all = true;
+    } else if (a === "--demo") {
+      args.demo = true;
     } else if (a === "--yolo") {
       args.yolo = true;
     } else if (a === "--model") {
