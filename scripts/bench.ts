@@ -183,6 +183,7 @@ function finalAnswerChars(store: SessionStore): number {
 async function runCodeModeSuite(
   appConfig: AppConfig,
   mode: CodeModeFlag,
+  dryRun: boolean,
 ): Promise<BenchReport> {
   const plan = planFor(mode);
   const config = appConfig.transport;
@@ -194,9 +195,14 @@ async function runCodeModeSuite(
     mode,
   };
   const requestsDetail: RequestPayload[] = [];
-  const stream = scriptedToolStream(plan.steps, {
-    onRequest: (p) => requestsDetail.push(p),
-  });
+  // Scripted arm: the plan *is* the model. Live arm: the real transport, and
+  // the model decides whether to use Run — which is the one question the
+  // scripted arm cannot answer.
+  const stream = dryRun
+    ? scriptedToolStream(plan.steps, {
+        onRequest: (p) => requestsDetail.push(p),
+      })
+    : streamWithRetry(config);
   const store = SessionStore.create(cwd, home);
   const registry = createRegistry(
     undefined,
@@ -267,10 +273,12 @@ async function runCodeModeSuite(
       },
     );
     // The model field names the configuration, not a model: nothing was called.
-    const label = `scripted (configured model ${config.model} unused)`;
-    return summarize([result], label, true, {
+    const label = dryRun
+      ? `scripted (configured model ${config.model} unused)`
+      : config.model;
+    return summarize([result], label, dryRun, {
       codeMode: mode,
-      caveat: CODEMODE_CAVEAT,
+      ...(dryRun ? { caveat: CODEMODE_CAVEAT } : {}),
     });
   } catch (err) {
     const result: TaskResult = {
@@ -289,10 +297,12 @@ async function runCodeModeSuite(
       error: err instanceof Error ? err.message : String(err),
       requestsDetail,
     };
-    const label = `scripted (configured model ${config.model} unused)`;
-    return summarize([result], label, true, {
+    const label = dryRun
+      ? `scripted (configured model ${config.model} unused)`
+      : config.model;
+    return summarize([result], label, dryRun, {
       codeMode: mode,
-      caveat: CODEMODE_CAVEAT,
+      ...(dryRun ? { caveat: CODEMODE_CAVEAT } : {}),
     });
   }
 }
@@ -301,7 +311,7 @@ function printCodeModeReport(report: BenchReport): void {
   const task = report.tasks[0];
   if (!task) return;
   const lines = [
-    `code-mode fixture · mode ${report.codeMode ?? "?"} · model ${report.model} (scripted)`,
+    `code-mode fixture · mode ${report.codeMode ?? "?"} · model ${report.model}${report.scripted ? " (scripted)" : ""}`,
   ];
   if (!task.ok) {
     lines.push(`FAILED: ${task.error ?? "unknown error"}`);
@@ -346,11 +356,10 @@ async function main(): Promise<void> {
       process.exitCode = 2;
       return;
     }
-    if (!dryRun) {
-      // The plan of assistant turns *is* the model here; pointing a real
-      // provider at it would measure nothing and cost money.
+    if (!dryRun && !process.env.ANTHROPIC_API_KEY) {
+      // The live arm calls the real provider and costs real money.
       process.stderr.write(
-        "# --codemode is a scripted fixture: run it with --dry-run (no API key, no spend)\n",
+        "# live code-mode run needs ANTHROPIC_API_KEY (or pass --dry-run for the scripted fixture)\n",
       );
       process.exitCode = 2;
       return;
@@ -366,9 +375,9 @@ async function main(): Promise<void> {
     for (const mode of modes) {
       const outPath = arg("--out") ?? `benchmarks/codemode-${mode}.json`;
       process.stderr.write(
-        `# code-mode fixture · ${mode} · scripted model, no API calls\n`,
+        `# code-mode fixture · ${mode} · ${dryRun ? "scripted model, no API calls" : `live model ${appConfig.transport.model}`}\n`,
       );
-      const report = await runCodeModeSuite(appConfig, mode);
+      const report = await runCodeModeSuite(appConfig, mode, dryRun);
       mkdirSync(dirname(outPath), { recursive: true });
       writeFileSync(outPath, JSON.stringify(report, null, 2) + "\n");
       process.stderr.write(`# wrote ${outPath}\n`);
