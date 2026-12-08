@@ -14,6 +14,7 @@ import {
   DEFAULT_CACHE_PREWARM_IDLE_MS,
   DEFAULT_COMPACT_SUMMARY_MAX_CHARS,
   DEFAULT_MAX_ITERATIONS,
+  DEFAULT_OLLAMA_MODEL,
   DEFAULT_SUBAGENT_MAX_ITERATIONS,
   DEFAULT_TOOL_CONTRACTION_ROUNDS,
   loadAppConfig,
@@ -36,6 +37,47 @@ function env(configFile: string): NodeJS.ProcessEnv {
     STACKPILOT_CONFIG: join(dir, configFile),
   };
 }
+
+describe("resolveConfig OpenAI-compatible selection", () => {
+  it("auto-selects Ollama when no Anthropic key is present", () => {
+    const cfg = resolveConfig(
+      { OLLAMA_BASE_URL: "http://127.0.0.1:8080/v1" },
+      {},
+      dir,
+    );
+    expect(cfg.provider).toBe("openai");
+    expect(cfg.baseUrl).toBe("http://127.0.0.1:8080/v1");
+    expect(cfg.model).toBe(DEFAULT_OLLAMA_MODEL);
+    expect(cfg.apiKey).toBe("");
+  });
+
+  it("honors an explicit model and provider", () => {
+    const cfg = resolveConfig(
+      {
+        OLLAMA_BASE_URL: "http://127.0.0.1:8080/v1",
+        STACKPILOT_PROVIDER: "ollama",
+        STACKPILOT_MODEL: "deepseek-custom",
+      },
+      {},
+      dir,
+    );
+    expect(cfg.provider).toBe("openai");
+    expect(cfg.model).toBe("deepseek-custom");
+  });
+
+  it("does not silently switch when Anthropic is forced", () => {
+    expect(() =>
+      resolveConfig(
+        {
+          OLLAMA_BASE_URL: "http://127.0.0.1:8080/v1",
+          STACKPILOT_PROVIDER: "anthropic",
+        },
+        {},
+        dir,
+      ),
+    ).toThrow(ConfigError);
+  });
+});
 
 describe("loadAppConfig", () => {
   it("applies defaults when the file is missing", () => {
@@ -187,6 +229,73 @@ describe("loadAppConfig", () => {
     expect(() => loadAppConfig(env("ttl-bad.toml"))).toThrow(
       /cacheTtl must be/,
     );
+  });
+
+  it("defaults code mode to off, read-only allowlist", () => {
+    const cm = loadAppConfig(env("missing.toml")).codeMode;
+    expect(cm.enabled).toBe(false);
+    expect(cm.mode).toBe("off");
+    expect(cm.directCallBudget).toBe(3);
+    expect(cm.maxScriptMs).toBe(15000);
+    expect(cm.maxReturnChars).toBe(12000);
+    expect(cm.allow).toEqual(["Read", "Grep", "Glob", "WebFetch"]);
+    expect(cm.keepTools).toEqual([]);
+    for (const sideEffecting of ["Bash", "Edit", "Write", "Patch"]) {
+      expect(cm.allow).not.toContain(sideEffecting);
+    }
+  });
+
+  it("parses a [codemode] block", () => {
+    writeFileSync(
+      join(dir, "codemode.toml"),
+      [
+        "[codemode]",
+        "enabled = true",
+        'mode = "hard"',
+        "direct_call_budget = 0",
+        "max_script_ms = 5000",
+        "max_return_chars = 100",
+        'allow = ["Read"]',
+        'keep_tools = ["Edit"]',
+      ].join("\n"),
+    );
+    expect(loadAppConfig(env("codemode.toml")).codeMode).toEqual({
+      enabled: true,
+      mode: "hard",
+      directCallBudget: 0,
+      maxScriptMs: 5000,
+      maxReturnChars: 100,
+      allow: ["Read"],
+      keepTools: ["Edit"],
+    });
+  });
+
+  it("rejects a bad codemode mode and out-of-range numbers", () => {
+    writeFileSync(
+      join(dir, "cm-mode.toml"),
+      ["[codemode]", 'mode = "turbo"'].join("\n"),
+    );
+    expect(() => loadAppConfig(env("cm-mode.toml"))).toThrow(/mode must be/);
+
+    writeFileSync(
+      join(dir, "cm-ms.toml"),
+      ["[codemode]", "max_script_ms = 0"].join("\n"),
+    );
+    expect(() => loadAppConfig(env("cm-ms.toml"))).toThrow(/max_script_ms/);
+
+    writeFileSync(
+      join(dir, "cm-budget.toml"),
+      ["[codemode]", "direct_call_budget = -1"].join("\n"),
+    );
+    expect(() => loadAppConfig(env("cm-budget.toml"))).toThrow(
+      /direct_call_budget/,
+    );
+
+    writeFileSync(
+      join(dir, "cm-allow.toml"),
+      ["[codemode]", "allow = [1, 2]"].join("\n"),
+    );
+    expect(() => loadAppConfig(env("cm-allow.toml"))).toThrow(/allow/);
   });
 });
 

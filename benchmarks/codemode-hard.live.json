@@ -1,0 +1,36 @@
+{
+  "suiteVersion": 1,
+  "model": "deepseek-v4.1-flash:cloud",
+  "recordedAt": "2026-12-08T10:01:57.075Z",
+  "scripted": false,
+  "tasks": [
+    {
+      "id": "locate-loop-policies",
+      "ok": true,
+      "wallMs": 8001,
+      "requests": 7,
+      "toolCalls": 6,
+      "freshInput": 14082,
+      "cachedInput": 18948,
+      "cacheWriteInput": 0,
+      "output": 1486,
+      "hitRate": 0.5736603088101726,
+      "costUsd": 0.006121488,
+      "notes": [],
+      "finalContextTokens": 8948,
+      "requestsDetail": [],
+      "finalAnswerChars": 1088
+    }
+  ],
+  "codeMode": "hard",
+  "totals": {
+    "requests": 7,
+    "toolCalls": 6,
+    "freshInput": 14082,
+    "cachedInput": 18948,
+    "output": 1486,
+    "hitRate": 0.5736603088101726,
+    "costUsd": 0.006121488,
+    "wallMs": 8001
+  }
+}

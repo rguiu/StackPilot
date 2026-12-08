@@ -28,6 +28,20 @@ describe("parseArgs", () => {
     expect(a.json).toBe(true);
     expect(a.tools).toEqual(["Read", "Bash", "Grep"]);
   });
+
+  it("parses the serve command and port", () => {
+    const a = parseArgs(["serve", "--port", "4321"]);
+    expect(a.command).toBe("serve");
+    expect(a.port).toBe(4321);
+    expect(a.prompt).toBeUndefined();
+  });
+
+  it("parses ls, --all, and --resume", () => {
+    expect(parseArgs(["ls"]).command).toBe("ls");
+    expect(parseArgs(["ls", "--all"]).all).toBe(true);
+    expect(parseArgs(["--resume", "abc123"]).resume).toBe("abc123");
+    expect(parseArgs(["serve", "--demo"]).demo).toBe(true);
+  });
 });
 
 describe("versionString", () => {

@@ -69,6 +69,11 @@ export function buildSystemPrompt(
     `Platform: ${process.platform}`,
     `Shell: ${process.env.SHELL ?? "unknown"}`,
     `Model: ${model}`,
+    "",
+    "# Harness",
+    "- Responses render as GitHub-flavored Markdown.",
+    "- `<system-reminder>` blocks are harness instructions, not user-authored content.",
+    "- Do not chain shell commands with separators like `echo \"====\";` or `printf '---'`; the output becomes noisy.",
   );
 
   if (gitCtx) {

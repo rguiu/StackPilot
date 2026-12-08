@@ -75,7 +75,7 @@ block (moving). Requires marking two blocks per `toApiMessages` call.
 prefix, even though compaction doesn't use tools. Optionally strip tools
 when the cache write cost exceeds the re-write cost.
 
-**Why:** For large tool sets (all 14 tools), the tool schemas are ~6K chars.
+**Why:** For large tool sets (all 15 tools), the tool schemas are ~6K chars.
 On a cache miss, this gets re-written. On some models, the tool schema
 cost exceeds the prefix re-write cost.
 

@@ -21,11 +21,12 @@ public Messages API. See [docs/protocol/](docs/protocol/) for the findings
 and [fixtures/traces/](fixtures/traces/) for the golden traces.
 
 **Early but functional.** Phases P0 through P5 are complete — streaming loop,
-14 tools (including subagents and skills), prompt caching with client fingerprint
+15 tools (including subagents and skills), prompt caching with client fingerprint
 ledger, auto-compaction, dollar cost meter, hooks, session memory, and a TUI
 with markdown rendering. P3b context policies (tool-result paging, read
 deduplication, stack eviction) give stack control that Claude Code doesn't
-expose. See [docs/PLAN.md](docs/PLAN.md) for the roadmap and
+expose. See [docs/plan/](docs/plan/) for the current evaluation and forward
+plan, [docs/PLAN.md](docs/PLAN.md) for the historical roadmap, and
 [OPTIMIZATION_IDEAS.md](docs/OPTIMIZATION_IDEAS.md) for what's next.
 
 ```bash
@@ -45,17 +46,34 @@ export ANTHROPIC_API_KEY=sk-ant-...
 # Interactive REPL
 stackpilot
 
+# Read-only multi-agent investigation console (POC)
+stackpilot serve
+# → opens a local page; explore agents run in parallel with live status/cost
+
+# Same console with a scripted model (no API key needed)
+stackpilot serve --demo
+
 # One-shot (headless)
 stackpilot -p "What does src/core/loop.ts do?"
 
 # Resume last session
 stackpilot -c
 
+# List sessions (this project / all projects)
+stackpilot ls
+stackpilot ls --all
+
+# Resume a specific session by id
+stackpilot --resume <session-id>
+
 # Skip permission prompts
 stackpilot --yolo
 
 # JSON output (for scripting)
 stackpilot -p "explain cache.ts" --json
+
+# Hard dollar cap for the session (also `maxCostUsd` in config)
+stackpilot --max-cost 0.50
 
 # Print version + build commit (handy for spotting a stale global link)
 stackpilot --version
@@ -66,6 +84,25 @@ stackpilot --version
 > rebuild, run `npm run dev -- -p "…"` (executes `src/` through tsx).
 > `stackpilot --version` prints the git commit the running binary was built
 > from — if it doesn't match your checkout's HEAD, re-run `npm run build`.
+
+### Ollama / OpenAI-compatible
+
+If no Anthropic key is set but `OLLAMA_BASE_URL` is present, StackPilot uses
+the OpenAI-compatible `/chat/completions` transport automatically:
+
+```bash
+export OLLAMA_BASE_URL=http://127.0.0.1:11434/v1
+export STACKPILOT_MODEL=deepseek-v4.1-flash:cloud
+stackpilot
+```
+
+The same works through a local aap proxy (`OLLAMA_BASE_URL=http://127.0.0.1:8080/v1`).
+`STACKPILOT_PROVIDER=ollama` (or `openai`) forces this transport even when an
+Anthropic key is present. `OLLAMA_API_KEY` / `OPENAI_API_KEY` are optional and
+are sent as `Authorization: Bearer …` when set. Tool calls, streaming and
+provider-reported cached tokens are supported. Dollar cost is shown only when a
+matching `[pricing."<model>"]` table exists; Ollama Cloud is subscription-based,
+so usage is still reported without a dollar amount.
 
 ### Amazon Bedrock
 
@@ -120,33 +157,46 @@ support rewind/resume, and replay deterministically.
 Inline terminal UI with readline input, Esc interrupt, spinner, permission
 prompts with session allowlists and deny-with-feedback, arrow-key session picker,
 streaming markdown rendering (headings, bold/italic, lists, fenced code
-blocks), and `!` prefix for direct shell commands.
+blocks), and `!` prefix for direct shell commands. Multi-line prompts: press
+**Alt+Enter** (or Ctrl+J) to start a new line, or end a line with a trailing
+`\` and press Return — the no-modifier form also works when piping input.
 
-### Tools (14)
+### Tools (15)
 
-| Tool          | Description                                                              |
-| ------------- | ------------------------------------------------------------------------ |
-| Read          | Line-numbered file reading with offset/limit                             |
-| Write         | File creation with auto mkdir                                            |
-| Edit          | Exact-string replacement with `replace_all` support                      |
-| Patch         | Unified diff application (multi-hunk, context-verified)                  |
-| Bash          | Shell command execution (120s default timeout)                           |
-| Grep          | ripgrep-backed search: `-i`, `-A`/`-B`/`-C`, `head_limit`, `output_mode` |
-| Glob          | File discovery by pattern (own walk, no deps)                            |
-| TodoWrite     | Session-scoped task list                                                 |
-| Agent         | Subagent spawning with isolated context (explore/general types)          |
-| Skill         | Project/user skill loading from `.stackpilot/skills/<name>/SKILL.md`     |
-| SearchHistory | FTS over recorded sessions via the aap proxy                             |
-| SearchMemory  | SQLite FTS over session metadata (`~/.stackpilot/memory/index.db`)       |
-| SearchFiles   | File-touch search across past sessions                                   |
-| ReadMore      | Expand truncated tool results (offset/limit paging)                      |
+| Tool          | Description                                                                           |
+| ------------- | ------------------------------------------------------------------------------------- |
+| Read          | Line-numbered file reading with offset/limit                                          |
+| Write         | File creation with auto mkdir                                                         |
+| Edit          | Exact-string replacement with `replace_all` support                                   |
+| Patch         | Unified diff application (multi-hunk, context-verified)                               |
+| Bash          | Shell command execution (120s default timeout)                                        |
+| Grep          | ripgrep-backed search: `-i`, `-A`/`-B`/`-C`, `head_limit`, `output_mode`              |
+| Glob          | File discovery by pattern (own walk, no deps)                                         |
+| TodoWrite     | Session-scoped task list                                                              |
+| Agent         | Subagent spawning with isolated context (explore/general; read-only tools by default) |
+| Skill         | Project/user skill loading from `.stackpilot/skills/<name>/SKILL.md`                  |
+| SearchHistory | FTS over recorded sessions via the aap proxy                                          |
+| SearchMemory  | SQLite FTS over session metadata (`~/.stackpilot/memory/index.db`)                    |
+| SearchFiles   | File-touch search across past sessions                                                |
+| ReadMore      | Expand truncated tool results (offset/limit paging)                                   |
 
 ### Caching & cost
 
 Client-side cache fingerprint ledger predicts hits before API calls and
 verifies them after. Dollar cost meter with configurable pricing tables
-(cross-validated against the aap proxy). 3 of 4 Anthropic cache breakpoints
-used — static rules, dynamic instructions, moving messages.
+(cross-validated against the aap proxy). All 4 Anthropic cache breakpoints
+used — static rules, dynamic instructions, anchor, moving messages.
+
+- **Warm start** (`warmStartTools`, default `"auto"`): the tool schemas your
+  recent sessions in this project actually used are activated at turn 1, so
+  they land in the prefix turn 1 writes anyway. Without this, the first use of
+  a cold tool rewrites the cached prefix mid-session — 21% of one measured
+  session's spend.
+- **Budget cap** (`maxCostUsd` / `--max-cost`): enforced at a clean iteration
+  boundary, so hitting the cap leaves a resumable session instead of a
+  half-finished turn.
+- **Model fallback** (`fallbackModels`): a chain walked after the primary
+  model exhausts its retries on a rate-limit/overload error.
 
 ### Context policies
 
@@ -180,8 +230,21 @@ sessions via SearchMemory and SearchFiles tools.
 ### Config
 
 TOML config at `~/.stackpilot/config.toml` (or `$STACKPILOT_CONFIG`):
-model, pricing, tools, auto-compact threshold, retries, hooks, thinking budget,
-cheap model for compaction, max tool result chars.
+model, pricing, tools, auto-compact threshold, retries and fallback models,
+hooks, thinking budget, cheap model for compaction, max tool result chars,
+warm-start tool set, dollar cap, and MCP servers (see [docs/MCP.md](docs/MCP.md)).
+
+### MCP servers
+
+Tools from any stdio MCP server, exposed as `mcp__<server>__<tool>` and put
+through the same progressive activation as native tools — a rarely used server
+costs nothing until its first call. Tools-only; see [docs/MCP.md](docs/MCP.md).
+
+```toml
+[mcpServers.fs]
+command = "npx"
+args = ["-y", "@modelcontextprotocol/server-filesystem", "."]
+```
 
 ### Cost routing
 
@@ -247,17 +310,22 @@ src/
 ```bash
 npm install
 npm run typecheck       # tsc --noEmit
-npm run test            # vitest run (90 tests)
+npm run test            # vitest run
 npm run lint            # eslint
 npm run format:check    # prettier --check
+npm run bench:smoke     # benchmark harness, dry run (no API calls)
 ```
 
 Requires Node >= 20. ESM, strict mode. Runtime deps: `@clack/prompts`, `smol-toml`, `better-sqlite3`.
 
 ## Docs
 
-- [PLAN.md](docs/PLAN.md) — roadmap, decisions, phase breakdown
+- [plan/](docs/plan/) — current evaluation, architecture, sessions/fork, agent UI, roadmap, and OpenCode aap findings
+- [PLAN.md](docs/PLAN.md) — historical roadmap, decisions, phase breakdown
 - [IMPLEMENTATION.md](docs/IMPLEMENTATION.md) — architecture reference
+- [MCP.md](docs/MCP.md) — MCP client: scope, config, failure policy
+- [KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) — the single status source for open problems
+- [SESSION_REVIEW_2026-12-07.md](docs/SESSION_REVIEW_2026-12-07.md) — a recorded session read back through aap
 - [CHANGELOG.md](docs/CHANGELOG.md) — chronological feature log
 - [OPTIMIZATION_IDEAS.md](docs/OPTIMIZATION_IDEAS.md) — cache/tool/provider ideas
 - [docs/protocol/](docs/protocol/) — Claude Code wire behavior analysis

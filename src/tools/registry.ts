@@ -10,6 +10,13 @@ export interface Registry {
   setEnabled(names: readonly string[] | null): void;
   isEnabled(name: string): boolean;
   enabledNames(): string[];
+  // Hard code mode disables the direct-call surface so tools are reachable only
+  // from inside a script. That narrowing must not be read back as "this tool is
+  // off", or the script namespace would be empty. `setScriptAllow` records the
+  // pre-narrowing set; when unset, `isScriptAllowed` mirrors `isEnabled`, so
+  // `[tools].enabled` is still the authority everywhere else.
+  setScriptAllow(names: readonly string[] | null): void;
+  isScriptAllowed(name: string): boolean;
   setActive(names: readonly string[] | null): void;
   activate(name: string): boolean;
   deferredTools(): { name: string; description: string }[];

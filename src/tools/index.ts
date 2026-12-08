@@ -11,17 +11,24 @@ import { createTodoTool, type TodoItem } from "./todo.js";
 import { createSkillTool, type SkillInfo } from "./skill.js";
 import { createSearchMemoryTool, createSearchFilesTool } from "./memory.js";
 import { createReadMoreTool } from "./readmore.js";
-import { createAgentTool } from "./agent.js";
+import { createAgentTool, type AgentRunner } from "./agent.js";
+import { createRunTool } from "./run.js";
 import type { SessionState } from "../core/policies.js";
+import type { CodeModeConfig } from "../config/types.js";
 import type {
   TransportConfig,
   StreamResult,
   MessagesRequest,
 } from "../transport/anthropic.js";
-import { ToolInputError, type ToolDef, type ToolResult } from "./types.js";
+import type { ToolDef } from "./types.js";
 import type { Registry } from "./registry.js";
 
 export type { Registry } from "./registry.js";
+
+// Dispatch + Run live in their own modules to keep this file to registry
+// wiring; re-exported here because callers (and tests) import them from here.
+export { executeTool } from "./execute.js";
+export { applyCodeMode, createRunTool, funnelValue } from "./run.js";
 
 // The exploration core: the tools a session almost always needs first. With
 // progressive loading on, only these ship full schemas at startup; the rest
@@ -54,6 +61,19 @@ export function createRegistry(
     maxToolResultChars?: number;
     workspaceRoot?: string;
     subagentMaxIterations?: number;
+    runAgent?: AgentRunner;
+    allowedSubagentTypes?: readonly string[];
+    maxResultChars?: number;
+    permitless?: boolean;
+    parallelSafe?: boolean;
+    subagentPolicy?: import("../core/subagent.js").SubagentPolicy;
+    pricing?: Record<string, import("../config.js").ModelPricing>;
+    // Tools projected from outside this file (MCP servers). Appended after the
+    // built-ins so the native schema prefix — and therefore the cached prefix —
+    // is unchanged for sessions that use no servers.
+    extraTools?: readonly ToolDef[];
+    // Code mode. Off/absent means no Run tool and no change to the tool list.
+    codeMode?: CodeModeConfig;
   },
 ): Registry {
   const todoState = { todos: [] as TodoItem[] };
@@ -79,9 +99,17 @@ export function createRegistry(
   if (sessionState) {
     defs.push(createReadMoreTool(sessionState));
   }
+  if (agentCfg?.extraTools) {
+    for (const def of agentCfg.extraTools) {
+      // A server may declare a name that collides with a built-in; the
+      // built-in wins so a misbehaving server cannot shadow Read or Bash.
+      if (!defs.some((d) => d.name === def.name)) defs.push(def);
+    }
+  }
 
   const byName = new Map(defs.map((d) => [d.name, d]));
   let enabled: ReadonlySet<string> | null = null;
+  let scriptAllow: ReadonlySet<string> | null = null;
   let active: ReadonlySet<string> | null = null;
   const workspaceRoot = agentCfg?.workspaceRoot;
 
@@ -118,6 +146,12 @@ export function createRegistry(
     },
     isEnabled(name) {
       return isAllowed(name);
+    },
+    setScriptAllow(names) {
+      scriptAllow = names === null ? null : new Set(names);
+    },
+    isScriptAllowed(name) {
+      return scriptAllow ? scriptAllow.has(name) : isAllowed(name);
     },
     enabledNames() {
       return defs.filter((d) => isAllowed(d.name)).map((d) => d.name);
@@ -173,33 +207,31 @@ export function createRegistry(
       sessionState,
       maxToolResultChars: agentCfg.maxToolResultChars,
       subagentMaxIterations: agentCfg.subagentMaxIterations,
+      runAgent: agentCfg.runAgent,
+      allowedSubagentTypes: agentCfg.allowedSubagentTypes,
+      maxResultChars: agentCfg.maxResultChars,
+      permitless: agentCfg.permitless,
+      parallelSafe: agentCfg.parallelSafe,
+      subagentPolicy: agentCfg.subagentPolicy,
+      pricing: agentCfg.pricing,
     });
     defs.push(agentTool);
     byName.set("Agent", agentTool);
   }
 
-  return registry;
-}
-
-export async function executeTool(
-  def: ToolDef,
-  input: Record<string, unknown>,
-  cwd: string,
-  workspaceRoot?: string,
-): Promise<ToolResult> {
-  try {
-    return await def.execute(input, cwd, workspaceRoot);
-  } catch (err) {
-    if (err instanceof ToolInputError) {
-      return { output: `invalid input: ${err.message}`, isError: true };
-    }
-    // Any other exception (EACCES/ENOSPC from a write, a malformed upstream
-    // response, an unexpected throw in tool code) becomes a clean error
-    // result. Letting it escape here would abort the whole turn — and the
-    // tool_use block would be left without its required tool_result sibling.
-    return {
-      output: `tool "${def.name}" failed: ${err instanceof Error ? err.message : String(err)}`,
-      isError: true,
-    };
+  // Code mode. Added last so the native schema prefix is byte-identical to a
+  // session without it (Run's schema only enters the cached prefix once the
+  // tool exists at all). The Run tool needs the registry to build its
+  // namespace, so it can only be constructed here.
+  if (agentCfg?.codeMode?.enabled && agentCfg.codeMode.mode !== "off") {
+    const runTool = createRunTool(registry, {
+      allow: agentCfg.codeMode.allow,
+      maxScriptMs: agentCfg.codeMode.maxScriptMs,
+      maxReturnChars: agentCfg.codeMode.maxReturnChars,
+    });
+    defs.push(runTool);
+    byName.set("Run", runTool);
   }
+
+  return registry;
 }

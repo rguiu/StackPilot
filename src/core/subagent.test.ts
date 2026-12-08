@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
 import { runSubagent } from "./subagent.js";
 import { createRegistry } from "../tools/index.js";
 import type {
@@ -6,6 +9,11 @@ import type {
   TransportConfig,
   StreamResult,
 } from "../transport/anthropic.js";
+
+const home = mkdtempSync(join(tmpdir(), "sp-subagent-"));
+afterAll(() => {
+  rmSync(home, { recursive: true, force: true });
+});
 
 const config: TransportConfig = {
   baseUrl: "http://x",
@@ -128,6 +136,73 @@ describe("runSubagent text extraction", () => {
         "/fake/cwd",
       ),
     ).rejects.toThrow("aborted");
+  });
+});
+
+describe("runSubagent permission policy", () => {
+  it("blocks mutating tools by default", async () => {
+    const cwd = mkdtempSync(join(home, "cwd-"));
+    const target = join(cwd, "blocked.txt");
+    let call = 0;
+    const stream = async (): Promise<StreamResult> => {
+      call++;
+      if (call === 1) {
+        return {
+          content: [
+            {
+              type: "tool_use",
+              id: "w1",
+              name: "Write",
+              input: { file_path: target, content: "should not exist" },
+            },
+          ],
+          stopReason: "tool_use",
+          usage: { input_tokens: 1, output_tokens: 1 },
+          model: "m",
+        };
+      }
+      return textResponse("done");
+    };
+    const result = await runSubagent(
+      config,
+      createRegistry(),
+      { description: "test", prompt: "write", subagentType: "general" },
+      stream,
+      undefined,
+      undefined,
+      cwd,
+    );
+    expect(result.text).toBe("done");
+    expect(result.toolCalls).toBe(1);
+    expect(existsSync(target)).toBe(false);
+  });
+
+  it("does not advertise the Agent tool to children by default", async () => {
+    let captured: MessagesRequest | undefined;
+    const stream = async (_cfg: TransportConfig, req: MessagesRequest) => {
+      captured = req;
+      return textResponse("done");
+    };
+    const registry = createRegistry(undefined, undefined, undefined, {
+      config,
+      stream,
+      cwd: "/fake/cwd",
+    });
+    await runSubagent(
+      config,
+      registry,
+      { description: "test", prompt: "hello", subagentType: "general" },
+      stream,
+      undefined,
+      undefined,
+      "/fake/cwd",
+    );
+    const names = (captured?.tools ?? []).map(
+      (tool) => (tool as { name?: string }).name,
+    );
+    expect(names).not.toContain("Agent");
+    expect(names).toContain("Read");
+    expect(names).toContain("Write");
   });
 });
 

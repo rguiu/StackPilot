@@ -1,8 +1,9 @@
-import { mkdtempSync, rmSync, utimesSync } from "node:fs";
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { firstUserText, SessionStore } from "./store.js";
+import { SessionLockedError } from "./lock.js";
 import type { SessionEvent } from "./events.js";
 import type { ContentBlock } from "../types.js";
 
@@ -12,8 +13,13 @@ afterAll(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-function newSession(prompt: string, mtime: Date): SessionStore {
-  const store = SessionStore.create(cwd, home);
+function newSession(
+  prompt: string,
+  mtime: Date,
+  sessionHome: string = home,
+  sessionCwd: string = cwd,
+): SessionStore {
+  const store = SessionStore.create(sessionCwd, sessionHome);
   store.append({
     type: "user",
     parentUuid: null,
@@ -29,15 +35,66 @@ describe("SessionStore.summariesFor", () => {
   });
 
   it("lists sessions newest-first with previews", () => {
-    const old = newSession("fix the parser", new Date("2026-07-01T10:00:00Z"));
-    const recent = newSession("add a TUI", new Date("2026-07-17T10:00:00Z"));
+    const localHome = mkdtempSync(join(tmpdir(), "sp-store-order-"));
+    const localCwd = "/fake/order";
+    try {
+      const old = newSession(
+        "fix the parser",
+        new Date("2026-07-01T10:00:00Z"),
+        localHome,
+        localCwd,
+      );
+      const recent = newSession(
+        "add a TUI",
+        new Date("2026-07-17T10:00:00Z"),
+        localHome,
+        localCwd,
+      );
 
-    const summaries = SessionStore.summariesFor(cwd, home);
-    expect(summaries.length).toBe(2);
-    expect(summaries[0]!.id).toBe(recent.sessionId);
-    expect(summaries[0]!.preview).toBe("add a TUI");
-    expect(summaries[1]!.id).toBe(old.sessionId);
-    expect(summaries[1]!.preview).toBe("fix the parser");
+      const summaries = SessionStore.summariesFor(localCwd, localHome);
+      expect(summaries.length).toBe(2);
+      expect(summaries[0]!.id).toBe(recent.sessionId);
+      expect(summaries[0]!.preview).toBe("add a TUI");
+      expect(summaries[1]!.id).toBe(old.sessionId);
+      expect(summaries[1]!.preview).toBe("fix the parser");
+      old.close();
+      recent.close();
+    } finally {
+      rmSync(localHome, { recursive: true, force: true });
+    }
+  });
+
+  it("lists across projects and finds a session by id", () => {
+    const store = newSession("cross project", new Date());
+    expect(
+      SessionStore.allSummaries(home).some((s) => s.id === store.sessionId),
+    ).toBe(true);
+    expect(SessionStore.findBySessionId(store.sessionId, cwd, home)).toBe(
+      store.path,
+    );
+    expect(SessionStore.findBySessionId("missing", cwd, home)).toBeNull();
+    store.close();
+  });
+
+  it("ignores runtime sidecars in the project directory", () => {
+    const store = newSession("real session", new Date());
+    const before = SessionStore.summariesFor(cwd, home).length;
+    writeFileSync(
+      join(dirname(store.path), `${store.sessionId}.runtime.jsonl`),
+      "{}\n",
+    );
+    expect(SessionStore.summariesFor(cwd, home).length).toBe(before);
+    store.close();
+  });
+});
+
+describe("SessionStore single-writer lock", () => {
+  it("rejects a second writer until the first store is closed", () => {
+    const store = newSession("lock me", new Date());
+    expect(() => SessionStore.open(store.path)).toThrow(SessionLockedError);
+    store.close();
+    const reopened = SessionStore.open(store.path);
+    reopened.close();
   });
 });
 

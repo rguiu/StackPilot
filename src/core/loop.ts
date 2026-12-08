@@ -6,7 +6,7 @@ import type { SessionStore } from "../session/store.js";
 import { reduce } from "./reducer.js";
 import { runCompact } from "./compact.js";
 import { applyCacheControl, type CacheLedger } from "./cache.js";
-import { computeCostUsd, resolveRates } from "./cost.js";
+import { computeCostUsd, resolveRates, formatUsd } from "./cost.js";
 import { pageToolResults, type SessionState } from "./policies.js";
 import type { ModelPricing } from "../config.js";
 import type {
@@ -29,8 +29,25 @@ import { modeReminder, type ModeState } from "./mode.js";
 
 export interface TurnIO {
   onText(delta: string): void;
-  onToolStart(name: string, input: Record<string, unknown>): void;
-  onToolEnd(name: string, output: string, isError: boolean): void;
+  onToolStart(
+    name: string,
+    input: Record<string, unknown>,
+    toolUseId?: string,
+  ): void;
+  onToolEnd(
+    name: string,
+    output: string,
+    isError: boolean,
+    toolUseId?: string,
+  ): void;
+  // Per-request usage reconciliation. Optional so existing terminal/headless
+  // adapters keep working; the runtime uses it to stream live cost/token
+  // events without waiting for the whole turn to finish.
+  onUsage?(
+    usage: UsageInfo,
+    costUsd: number | null,
+    model: string | null,
+  ): void;
   // Permission gate: resolved → allowed, optional denial reason.
   // Read-only tools bypass this entirely.
   permit(
@@ -91,6 +108,13 @@ export interface TurnDeps {
   // Hard cap (chars) on a compaction summary before compression/truncation
   // kicks in. 0/undefined disables.
   compactSummaryMaxChars?: number;
+  // Dollar cap for the whole session. 0/undefined disables. Checked at every
+  // clean iteration boundary, so hitting it leaves a resumable tree (every
+  // tool_use already has its tool_result sibling) rather than a dangling call.
+  maxCostUsd?: number;
+  // Cost already spent in earlier turns of this session. Ignored when the cap
+  // is disabled. Subagent spend is already inside stats.costUsd.
+  spentUsd?: number;
   // Notified when an auto-compaction runs mid-turn, so the UI can surface it.
   onCompact?: (info: {
     totalMessages: number;
@@ -120,6 +144,8 @@ export interface TurnStats {
   // request — the auto-compaction trigger metric.
   lastRequestInputTokens: number;
   hookReminders: string[];
+  // True when the turn was stopped early by the session cost cap.
+  budgetExceeded: boolean;
 }
 
 function withReminders(
@@ -153,8 +179,23 @@ export async function runTurn(
     costUsd: null,
     lastRequestInputTokens: 0,
     hookReminders: [],
+    budgetExceeded: false,
   };
   let priceIncomplete = false;
+
+  const budgetUsd = deps.maxCostUsd ?? 0;
+  const spentUsd = deps.spentUsd ?? 0;
+  // A session that already spent its cap must not open a new turn at all.
+  // Refuse before writing the user event so the transcript has no prompt with
+  // no reply — the caller surfaces the refusal instead.
+  if (budgetUsd > 0 && spentUsd >= budgetUsd) {
+    stats.budgetExceeded = true;
+    stats.costUsd = 0;
+    stats.notes.push(
+      `cost budget already spent (${formatUsd(spentUsd)} of ${formatUsd(budgetUsd)}) — no request sent`,
+    );
+    return stats;
+  }
 
   let leaf = reduce(store.all()).leafUuid;
   const reminder = deps.mode ? modeReminder(deps.mode.current) : null;
@@ -173,7 +214,24 @@ export async function runTurn(
   leaf = userEvent.uuid;
 
   const maxIter = deps.maxIterations ?? 40;
+  // Session cost cap. Checked at the top of each iteration, which is a clean
+  // boundary: the previous iteration appended its tool_result event, so every
+  // tool_use in the tree is paired. Stopping here therefore leaves a
+  // resumable session, not a request the API would reject. Cost is only known
+  // after a response, so the cap is enforced at the point where spending the
+  // *next* request would cross it — never by cancelling an in-flight one.
+  const overBudget = (): boolean =>
+    budgetUsd > 0 &&
+    stats.costUsd !== null &&
+    spentUsd + stats.costUsd >= budgetUsd;
   for (let i = 0; i < maxIter; i++) {
+    if (i > 0 && overBudget()) {
+      stats.budgetExceeded = true;
+      stats.notes.push(
+        `cost budget reached (${formatUsd(spentUsd + (stats.costUsd ?? 0))} of ${formatUsd(budgetUsd)}) — turn stopped`,
+      );
+      break;
+    }
     const request = buildRequest(deps);
     deps.ledger?.beforeRequest(request);
     stats.requests++;
@@ -190,6 +248,7 @@ export async function runTurn(
       (result.usage.input_tokens ?? 0) +
       (result.usage.cache_read_input_tokens ?? 0) +
       (result.usage.cache_creation_input_tokens ?? 0);
+    let requestCostUsd: number | null = null;
     if (deps.pricing && !priceIncomplete) {
       const rates = resolveRates(result.model, deps.pricing);
       if (rates === null) {
@@ -197,10 +256,11 @@ export async function runTurn(
         stats.costUsd = null;
         priceIncomplete = true;
       } else {
-        stats.costUsd =
-          (stats.costUsd ?? 0) + computeCostUsd(result.usage, rates);
+        requestCostUsd = computeCostUsd(result.usage, rates);
+        stats.costUsd = (stats.costUsd ?? 0) + requestCostUsd;
       }
     }
+    io.onUsage?.(result.usage, requestCostUsd, result.model);
     const verdict = deps.ledger?.afterResponse(result.usage);
     if (verdict?.note) stats.notes.push(verdict.note);
 
@@ -446,7 +506,11 @@ async function dispatchTool(
 
   const def = validation.def;
 
-  if (deps.mode?.current === "plan" && !def.runPermitless) {
+  const planSafe =
+    typeof def.planSafe === "function"
+      ? def.planSafe(use.input)
+      : def.planSafe === true;
+  if (deps.mode?.current === "plan" && !def.runPermitless && !planSafe) {
     return makeToolResult(
       use.id,
       `blocked: Plan mode is read-only, so ${use.name} cannot run. Present your plan; switch to Build (tab) to apply changes.`,
@@ -484,15 +548,19 @@ async function dispatchTool(
     }
   }
 
-  io.onToolStart(use.name, use.input);
-  const { output, isError } = await executeToolWithPolicies(
+  io.onToolStart(use.name, use.input, use.id);
+  const { output, isError, usage, costUsd } = await executeToolWithPolicies(
     def,
     use.input,
     cwd,
     deps.sessionState,
     deps.registry.workspaceRoot,
   );
-  io.onToolEnd(use.name, output, isError);
+  if (usage) accumulateUsage(stats.usage, usage);
+  if (costUsd !== undefined && costUsd !== null) {
+    stats.costUsd = (stats.costUsd ?? 0) + costUsd;
+  }
+  io.onToolEnd(use.name, output, isError, use.id);
 
   const postResults = await runHook(
     "post_tool",

@@ -33,7 +33,9 @@
     "lint:fix": "eslint --fix .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "prepare": "husky && npm run build"
+    "prepare": "husky && npm run build",
+    "bench": "tsx scripts/bench.ts",
+    "bench:smoke": "tsx scripts/bench.ts --dry-run --out benchmarks/dry-run.json"
   },
   "engines": {
     "node": ">=20"

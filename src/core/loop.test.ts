@@ -388,3 +388,215 @@ describe("runTurn tool_use/tool_result invariant", () => {
     expect(all).toContain("tool disabled for this session: Bash");
   });
 });
+
+describe("runTurn delegated usage/cost", () => {
+  it("folds Agent child usage and cost into TurnStats", async () => {
+    const store = SessionStore.create("/fake/cwd", home);
+    const registry = createRegistry(undefined, undefined, undefined, {
+      config,
+      stream: async () => textResponse("child"),
+      cwd: "/fake/cwd",
+      runAgent: async () => ({
+        text: "child result",
+        toolCalls: 1,
+        usage: {
+          input_tokens: 7,
+          output_tokens: 3,
+          cache_read_input_tokens: 0,
+          cache_creation_input_tokens: 0,
+        },
+        abort: null,
+        costUsd: 0.01,
+      }),
+      allowedSubagentTypes: ["explore"],
+      permitless: true,
+      parallelSafe: true,
+    });
+    registry.setEnabled(["Agent"]);
+    registry.setActive(null);
+
+    let call = 0;
+    const deps: TurnDeps = {
+      cwd: "/fake/cwd",
+      store,
+      registry,
+      config,
+      system: "test",
+      maxIterations: 5,
+      pricing: {
+        "test-model": { inputPerMTok: 1, outputPerMTok: 5 },
+      },
+      io: silentIO(() => Promise.resolve({ allowed: true })),
+      stream: async () => {
+        call++;
+        if (call === 1) {
+          return {
+            content: [
+              {
+                type: "tool_use",
+                id: "a1",
+                name: "Agent",
+                input: {
+                  description: "explore",
+                  prompt: "go",
+                  subagent_type: "explore",
+                },
+              },
+            ],
+            stopReason: "tool_use",
+            usage: { input_tokens: 10, output_tokens: 5 },
+            model: "test-model",
+          };
+        }
+        return textResponse("done");
+      },
+    };
+
+    const stats = await runTurn(deps, "investigate");
+    expect(stats.usage.input_tokens).toBe(27);
+    expect(stats.usage.output_tokens).toBe(13);
+    expect(stats.costUsd).not.toBeNull();
+    expect(stats.costUsd ?? 0).toBeGreaterThan(0.01);
+  });
+});
+
+describe("runTurn cost budget", () => {
+  const rates = { "test-model": { inputPerMTok: 1, outputPerMTok: 5 } };
+  // Per request: 10 in * $1/MTok + 5 out * $5/MTok = $0.000035.
+  const PER_REQUEST = 0.000035;
+
+  function budgetDeps(
+    store: SessionStore,
+    stream: TurnDeps["stream"],
+    over: Partial<TurnDeps> = {},
+  ): TurnDeps {
+    return {
+      cwd: "/fake/cwd",
+      store,
+      registry: createRegistry(),
+      config,
+      system: "test",
+      maxIterations: 10,
+      pricing: rates,
+      io: silentIO(() => Promise.resolve({ allowed: true })),
+      stream,
+      ...over,
+    };
+  }
+
+  it("stops between iterations once the cap is crossed, leaving a paired tree", async () => {
+    const store = SessionStore.create("/fake/cwd", home);
+    let call = 0;
+    const stats = await runTurn(
+      budgetDeps(
+        store,
+        async () => {
+          call++;
+          return call <= 3 ? toolUseResponse() : textResponse("done");
+        },
+        { maxCostUsd: PER_REQUEST * 1.5 },
+      ),
+      "go",
+    );
+
+    // Two requests fit under 1.5x; the third would cross the cap, so it never
+    // happens and the turn ends at a clean boundary.
+    expect(call).toBe(2);
+    expect(stats.budgetExceeded).toBe(true);
+    expect(stats.notes.join(" ")).toContain("cost budget reached");
+
+    // Invariant still holds: every tool_use stored has a tool_result sibling.
+    const events = store.all();
+    const uses = events.flatMap((e) =>
+      (e.message?.content ?? []).filter((b) => b.type === "tool_use"),
+    );
+    const results = events.flatMap((e) =>
+      (e.message?.content ?? []).filter((b) => b.type === "tool_result"),
+    );
+    expect(uses.length).toBeGreaterThan(0);
+    expect(results.map((r) => r.tool_use_id).sort()).toEqual(
+      uses.map((u) => u.id).sort(),
+    );
+  });
+
+  it("refuses a new turn when the cap is already spent from earlier turns", async () => {
+    const store = SessionStore.create("/fake/cwd", home);
+    let call = 0;
+    const stats = await runTurn(
+      budgetDeps(
+        store,
+        async () => {
+          call++;
+          return textResponse("never");
+        },
+        { maxCostUsd: 0.01, spentUsd: 0.01 },
+      ),
+      "go",
+    );
+
+    expect(call).toBe(0);
+    expect(stats.requests).toBe(0);
+    expect(stats.budgetExceeded).toBe(true);
+    // No half-written prompt in the transcript.
+    expect(store.all()).toHaveLength(0);
+  });
+
+  it("counts cost already spent in earlier turns against the cap", async () => {
+    const store = SessionStore.create("/fake/cwd", home);
+    let call = 0;
+    const stats = await runTurn(
+      budgetDeps(
+        store,
+        async () => {
+          call++;
+          return textResponse("first and only");
+        },
+        // Half the cap is already gone; one request fits, a second would not.
+        { maxCostUsd: PER_REQUEST * 1.5, spentUsd: PER_REQUEST },
+      ),
+      "go",
+    );
+
+    expect(call).toBe(1);
+    expect(stats.requests).toBe(1);
+    expect(stats.budgetExceeded).toBe(false);
+  });
+
+  it("does not enforce anything when the cap is 0 (default)", async () => {
+    const store = SessionStore.create("/fake/cwd", home);
+    let call = 0;
+    const stats = await runTurn(
+      budgetDeps(store, async () => {
+        call++;
+        return call <= 3 ? toolUseResponse() : textResponse("done");
+      }),
+      "go",
+    );
+
+    expect(call).toBe(4);
+    expect(stats.budgetExceeded).toBe(false);
+    expect(stats.notes.join(" ")).not.toContain("budget");
+  });
+
+  it("cannot enforce a cap when pricing is unknown", async () => {
+    const store = SessionStore.create("/fake/cwd", home);
+    let call = 0;
+    const stats = await runTurn(
+      budgetDeps(
+        store,
+        async () => {
+          call++;
+          return call <= 2 ? toolUseResponse() : textResponse("done");
+        },
+        // No pricing table -> costUsd stays null, so the cap is inert and the
+        // turn runs to completion instead of silently stopping.
+        { pricing: undefined, maxCostUsd: 0.0000001 },
+      ),
+      "go",
+    );
+
+    expect(stats.costUsd).toBeNull();
+    expect(stats.budgetExceeded).toBe(false);
+    expect(call).toBe(3);
+  });
+});

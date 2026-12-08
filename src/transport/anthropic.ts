@@ -8,6 +8,7 @@
 import {
   ApiError,
   assembleStream,
+  attributionHeaders,
   parseRetryAfter,
   sseData,
   withRetry,
@@ -17,6 +18,7 @@ import {
   type TransportConfig,
 } from "./stream.js";
 import { streamBedrock } from "./bedrock.js";
+import { streamOpenAI } from "./openai.js";
 
 // Re-export the shared transport surface (back-compat: callers import these
 // from "./anthropic.js").
@@ -29,6 +31,7 @@ export {
   parseRetryAfter,
   assembleStream,
   sseData,
+  attributionHeaders,
 } from "./stream.js";
 export type {
   UsageInfo,
@@ -55,6 +58,7 @@ export async function streamMessage(
       "content-type": "application/json",
       "x-api-key": cfg.apiKey,
       "anthropic-version": "2023-06-01",
+      ...attributionHeaders(cfg),
       ...(cfg.cacheTtl === "1h"
         ? { "anthropic-beta": "extended-cache-ttl-2025-04-11" }
         : {}),
@@ -90,7 +94,9 @@ export async function streamMessage(
 
 // Pick the raw (un-retried) transport for the configured provider.
 function transportFor(cfg: TransportConfig): StreamFn {
-  return cfg.provider === "bedrock" ? streamBedrock : streamMessage;
+  if (cfg.provider === "bedrock") return streamBedrock;
+  if (cfg.provider === "openai") return streamOpenAI;
+  return streamMessage;
 }
 
 // Build the retrying stream function for this config's provider.

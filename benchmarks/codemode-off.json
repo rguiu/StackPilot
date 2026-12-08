@@ -1,0 +1,88 @@
+{
+  "suiteVersion": 1,
+  "model": "scripted (configured model deepseek-v4.1-flash:cloud unused)",
+  "recordedAt": "2026-12-08T09:41:51.778Z",
+  "scripted": true,
+  "tasks": [
+    {
+      "id": "locate-loop-policies",
+      "ok": true,
+      "wallMs": 13,
+      "requests": 5,
+      "toolCalls": 4,
+      "freshInput": 12085,
+      "cachedInput": 0,
+      "cacheWriteInput": 0,
+      "output": 176,
+      "hitRate": 0,
+      "costUsd": null,
+      "notes": ["no pricing for model scripted"],
+      "finalContextTokens": 3005,
+      "requestsDetail": [
+        {
+          "index": 1,
+          "systemChars": 5537,
+          "toolsChars": 2083,
+          "messagesChars": 189,
+          "promptChars": 7809,
+          "promptTokens": 1953,
+          "outputChars": 107,
+          "outputTokens": 27
+        },
+        {
+          "index": 2,
+          "systemChars": 5537,
+          "toolsChars": 2083,
+          "messagesChars": 476,
+          "promptChars": 8096,
+          "promptTokens": 2024,
+          "outputChars": 113,
+          "outputTokens": 29
+        },
+        {
+          "index": 3,
+          "systemChars": 5537,
+          "toolsChars": 2083,
+          "messagesChars": 2330,
+          "promptChars": 9950,
+          "promptTokens": 2488,
+          "outputChars": 178,
+          "outputTokens": 45
+        },
+        {
+          "index": 4,
+          "systemChars": 5537,
+          "toolsChars": 2083,
+          "messagesChars": 2839,
+          "promptChars": 10459,
+          "promptTokens": 2615,
+          "outputChars": 117,
+          "outputTokens": 30
+        },
+        {
+          "index": 5,
+          "systemChars": 5537,
+          "toolsChars": 2083,
+          "messagesChars": 4400,
+          "promptChars": 12020,
+          "promptTokens": 3005,
+          "outputChars": 179,
+          "outputTokens": 45
+        }
+      ],
+      "finalAnswerChars": 152
+    }
+  ],
+  "codeMode": "off",
+  "caveat": "Scripted model: the assistant turns are a fixed plan, so this measures the mechanism (API round-trips and context tokens per strategy) against the real repository. It does NOT measure whether a real model would write, or prefer, the Run script when offered both.",
+  "totals": {
+    "requests": 5,
+    "toolCalls": 4,
+    "freshInput": 12085,
+    "cachedInput": 0,
+    "output": 176,
+    "hitRate": 0,
+    "costUsd": null,
+    "wallMs": 13
+  }
+}

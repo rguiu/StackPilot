@@ -465,9 +465,10 @@ through aap so the wire side is provable from traces.
 
 ## 12. Deliberate omissions (YAGNI until recorded need)
 
-Persistent Bash shell, retries/backoff, MCP, hooks, sandboxing, file
-checkpoints (git worktrees cover it), markdown/diff rendering (P5,
-OpenTUI-vs-Ink pending the Node ≥ 22 decision), comment-preserving TOML
-writer, mid-session model switching (would need the same deferral logic
-as tools — revisit with P3 model routing), auto-compaction in headless
-mode.
+Sandboxing (beyond `confineToWorkspace`), persistent Bash shell (each Bash call
+is its own process), file checkpoints (git worktrees cover it),
+markdown/diff rendering (P5, OpenTUI-vs-Ink pending the Node ≥ 22 decision),
+comment-preserving TOML writer, mid-session model switching (would need the same
+deferral logic as tools — revisit with P3 model routing), auto-compaction in
+headless mode, MCP transports other than stdio and MCP surfaces other than tools
+(see [MCP.md](MCP.md)).

@@ -1,6 +1,7 @@
 import { executeTool, type Registry } from "../tools/index.js";
 import { deduplicateReadResult, type SessionState } from "./policies.js";
 import type { ToolResultBlock } from "../types.js";
+import type { ToolUsage } from "../tools/types.js";
 import type { TurnStats } from "./loop.js";
 
 export interface ToolValidation {
@@ -45,7 +46,12 @@ export async function executeToolWithPolicies(
   cwd: string,
   sessionState: SessionState | undefined,
   workspaceRoot?: string,
-): Promise<{ output: string; isError: boolean }> {
+): Promise<{
+  output: string;
+  isError: boolean;
+  usage?: ToolUsage;
+  costUsd?: number | null;
+}> {
   const result = await executeTool(def, input, cwd, workspaceRoot);
   let output = result.output;
   const isError = result.isError === true;
@@ -57,7 +63,12 @@ export async function executeToolWithPolicies(
     }
   }
 
-  return { output, isError };
+  return {
+    output,
+    isError,
+    ...(result.usage === undefined ? {} : { usage: result.usage }),
+    ...(result.costUsd === undefined ? {} : { costUsd: result.costUsd }),
+  };
 }
 
 export function makeToolResult(
