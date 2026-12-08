@@ -17,6 +17,7 @@ import { loadInstructions, findGitRoot } from "../core/instructions.js";
 import { CacheLedger } from "../core/cache.js";
 import { createModeState } from "../core/mode.js";
 import {
+  applyCodeMode,
   createRegistry,
   unknownToolNames,
   CORE_TOOLS,
@@ -112,6 +113,7 @@ function setupRegistry(
     workspaceRoot,
     subagentMaxIterations: appConfig.subagentMaxIterations,
     pricing: appConfig.pricing,
+    codeMode: appConfig.codeMode,
     ...(extraTools && { extraTools: dedupeTools(extraTools) }),
   });
 
@@ -142,6 +144,10 @@ function setupRegistry(
     const warm = explicit.filter((n) => !CORE_TOOLS.includes(n));
     registry.setActive([...CORE_TOOLS, ...warm]);
   }
+
+  // Last, so [codemode] hard mode wins over [tools].enabled and the warm
+  // start above. No-op for off/soft and when code mode is disabled.
+  applyCodeMode(registry, appConfig.codeMode);
 
   return registry;
 }

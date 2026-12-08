@@ -9,6 +9,7 @@ import {
   ConfigError,
   DEFAULT_AUTO_COMPACT_AT_TOKENS,
   DEFAULT_CACHE_PREWARM_IDLE_MS,
+  DEFAULT_CODEMODE,
   DEFAULT_COMPACT_SUMMARY_MAX_CHARS,
   DEFAULT_MAX_ITERATIONS,
   DEFAULT_MAX_COST_USD,
@@ -17,6 +18,7 @@ import {
   DEFAULT_TOOL_CONTRACTION_ROUNDS,
   DEFAULT_WARM_START_TOOLS,
   type AppConfig,
+  type CodeModeConfig,
   type McpServerSpec,
   type ModelPricing,
 } from "./types.js";
@@ -129,6 +131,78 @@ function parseMcpServers(
     };
   }
   return out;
+}
+
+function parseStringList(raw: unknown, where: string, path: string): string[] {
+  if (!Array.isArray(raw) || raw.some((v) => typeof v !== "string")) {
+    throw new ConfigError(`${where} must be an array of strings in ${path}`);
+  }
+  return raw as string[];
+}
+
+// [codemode]
+// enabled = false
+// mode = "off"            # off | soft | hard
+// direct_call_budget = 3
+// max_script_ms = 15000
+// max_return_chars = 12000
+// allow = ["Read", "Grep", "Glob", "WebFetch"]
+// keep_tools = []         # tools that survive hard mode alongside Run
+function parseCodeMode(raw: unknown, path: string): CodeModeConfig {
+  if (raw === undefined) return DEFAULT_CODEMODE;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new ConfigError(`[codemode] must be a table in ${path}`);
+  }
+  const c = raw as Record<string, unknown>;
+
+  if (c.enabled !== undefined && typeof c.enabled !== "boolean") {
+    throw new ConfigError("[codemode].enabled must be a boolean");
+  }
+
+  const mode = c.mode === undefined ? DEFAULT_CODEMODE.mode : c.mode;
+  if (mode !== "off" && mode !== "soft" && mode !== "hard") {
+    throw new ConfigError('[codemode].mode must be "off", "soft" or "hard"');
+  }
+
+  const directCallBudget =
+    c.direct_call_budget === undefined
+      ? DEFAULT_CODEMODE.directCallBudget
+      : asFiniteNumber(c.direct_call_budget, "[codemode].direct_call_budget");
+  if (directCallBudget < 0) {
+    throw new ConfigError("[codemode].direct_call_budget must be >= 0");
+  }
+
+  const maxScriptMs =
+    c.max_script_ms === undefined
+      ? DEFAULT_CODEMODE.maxScriptMs
+      : asFiniteNumber(c.max_script_ms, "[codemode].max_script_ms");
+  if (maxScriptMs <= 0) {
+    throw new ConfigError("[codemode].max_script_ms must be > 0");
+  }
+
+  const maxReturnChars =
+    c.max_return_chars === undefined
+      ? DEFAULT_CODEMODE.maxReturnChars
+      : asFiniteNumber(c.max_return_chars, "[codemode].max_return_chars");
+  if (maxReturnChars <= 0) {
+    throw new ConfigError("[codemode].max_return_chars must be > 0");
+  }
+
+  return {
+    enabled: c.enabled === true,
+    mode,
+    directCallBudget,
+    maxScriptMs,
+    maxReturnChars,
+    allow:
+      c.allow === undefined
+        ? [...DEFAULT_CODEMODE.allow]
+        : parseStringList(c.allow, "[codemode].allow", path),
+    keepTools:
+      c.keep_tools === undefined
+        ? []
+        : parseStringList(c.keep_tools, "[codemode].keep_tools", path),
+  };
 }
 
 function parseEnabledTools(raw: unknown, path: string): string[] | null {
@@ -385,6 +459,7 @@ export function loadAppConfig(
     toolContractionRounds,
     compactSummaryMaxChars,
     mcpServers: parseMcpServers(file.mcpServers, path),
+    codeMode: parseCodeMode(file.codemode, path),
   };
 }
 

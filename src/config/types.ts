@@ -53,6 +53,46 @@ export interface ModelPricing {
   cacheWritePerMTok?: number;
 }
 
+// Code mode: the Run tool, which executes model-written JavaScript against a
+// namespace of the agent's own tools (see src/tools/run.ts).
+export type CodeModeMode = "off" | "soft" | "hard";
+
+export interface CodeModeConfig {
+  // Master switch. false (the default) means no Run tool at all and no change
+  // to the tool list.
+  readonly enabled: boolean;
+  // off = no change; soft = Run is added alongside everything else; hard =
+  // only Run (plus keepTools) is enabled and active.
+  readonly mode: CodeModeMode;
+  // Advisory: how many direct tool calls before the prompt nudges the model
+  // towards Run. Parsed and surfaced, not yet enforced.
+  readonly directCallBudget: number;
+  readonly maxScriptMs: number;
+  readonly maxReturnChars: number;
+  // Tools the script may call. Mutating tools are deliberately absent: the
+  // sandbox is not a security boundary.
+  readonly allow: readonly string[];
+  // Tools that survive hard mode alongside Run (e.g. "Edit").
+  readonly keepTools: readonly string[];
+}
+
+export const DEFAULT_CODEMODE_ALLOW: readonly string[] = [
+  "Read",
+  "Grep",
+  "Glob",
+  "WebFetch",
+];
+
+export const DEFAULT_CODEMODE: CodeModeConfig = {
+  enabled: false,
+  mode: "off",
+  directCallBudget: 3,
+  maxScriptMs: 15_000,
+  maxReturnChars: 12_000,
+  allow: DEFAULT_CODEMODE_ALLOW,
+  keepTools: [],
+};
+
 export interface AppConfig {
   transport: TransportConfig;
   pricing: Record<string, ModelPricing>;
@@ -90,4 +130,6 @@ export interface AppConfig {
   // MCP stdio servers, by name. Empty by default: no server is spawned unless
   // the user configures one.
   mcpServers: Record<string, McpServerSpec>;
+  // Code mode (the Run tool). Off by default; see CodeModeConfig.
+  codeMode: CodeModeConfig;
 }

@@ -7,6 +7,7 @@
 
 import type { TurnDeps, TurnStats } from "../core/loop.js";
 import type { StreamResult } from "../transport/anthropic.js";
+import type { RequestPayload } from "./scripted.js";
 
 export const SUITE_VERSION = 1;
 
@@ -74,6 +75,24 @@ interface TaskResult {
   costUsd: number | null;
   notes: string[];
   error?: string;
+  // Recorded only by the code-mode fixture (src/bench/codemode.ts): the exact
+  // payload of every request, so a round-trip/context claim can be audited
+  // rather than trusted.
+  requestsDetail?: RequestPayload[];
+  // Chars of the final assistant text, measured from the session tree.
+  finalAnswerChars?: number;
+  // Prompt tokens of the LAST request — i.e. the context the strategy is left
+  // holding at the end of the turn.
+  finalContextTokens?: number;
+}
+
+export interface BenchContext {
+  // Human label for the configuration measured (e.g. "hard"), so a recorded
+  // file says what it is without reading the commit message.
+  codeMode?: string;
+  // What this report does and does not prove. Carried in the artefact because
+  // the artefact travels further than the conversation that produced it.
+  caveat?: string;
 }
 
 export interface BenchReport {
@@ -82,6 +101,8 @@ export interface BenchReport {
   recordedAt: string;
   scripted: boolean;
   tasks: TaskResult[];
+  codeMode?: string;
+  caveat?: string;
   totals: {
     requests: number;
     toolCalls: number;
@@ -125,6 +146,7 @@ export function summarize(
   results: TaskResult[],
   model: string,
   scripted: boolean,
+  context: BenchContext = {},
 ): BenchReport {
   const sum = (pick: (r: TaskResult) => number): number =>
     results.reduce((acc, r) => acc + pick(r), 0);
@@ -139,6 +161,7 @@ export function summarize(
     recordedAt: new Date().toISOString(),
     scripted,
     tasks: results,
+    ...context,
     totals: {
       requests: sum((r) => r.requests),
       toolCalls: sum((r) => r.toolCalls),
@@ -156,6 +179,10 @@ export function statsToResult(
   id: string,
   wallMs: number,
   stats: TurnStats,
+  extra: {
+    requestsDetail?: RequestPayload[];
+    finalAnswerChars?: number;
+  } = {},
 ): TaskResult {
   const u = stats.usage;
   return {
@@ -175,6 +202,13 @@ export function statsToResult(
     ),
     costUsd: stats.costUsd,
     notes: stats.notes,
+    finalContextTokens: stats.lastRequestInputTokens,
+    ...(extra.requestsDetail === undefined
+      ? {}
+      : { requestsDetail: extra.requestsDetail }),
+    ...(extra.finalAnswerChars === undefined
+      ? {}
+      : { finalAnswerChars: extra.finalAnswerChars }),
   };
 }
 

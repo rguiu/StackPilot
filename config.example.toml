@@ -79,6 +79,31 @@ autoCompactAtTokens = 160000
 # [tools]
 # enabled = ["Read", "Edit", "Bash", "Grep", "Glob"]
 
+# [codemode] — the Run tool: the model writes one JavaScript script that
+# composes several tool calls and returns only the final value, instead of
+# making N separate tool calls that each re-send the whole context.
+#
+# Off by default: with `enabled = false` the agent behaves exactly as it does
+# without this section (no Run tool, identical tool list).
+#
+# SECURITY: the script runs in node:vm, which is NOT a security boundary. The
+# mitigation is that `allow` lists the only tools the script can reach; the
+# shell/editor tools are deliberately absent by default because they are side
+# effecting. Run itself is not permitless — you approve each script — but
+# everything it calls happens under that single approval.
+#
+# [codemode]
+# enabled = false          # master switch
+# mode = "off"             # off | soft | hard
+#                          #   soft = Run is added alongside the other tools
+#                          #   hard = only Run (+ keep_tools) is enabled; the
+#                          #          model must compose tools inside a script
+# direct_call_budget = 3   # advisory: direct calls before nudging towards Run
+# max_script_ms = 15000    # wall-clock cap per script (hard ceiling 60000)
+# max_return_chars = 12000 # cap on the script's return value
+# allow = ["Read", "Grep", "Glob", "WebFetch"]
+# keep_tools = []          # extra tools kept in hard mode, e.g. ["Edit"]
+
 # Hooks: shell commands that execute at lifecycle points. Advisory
 # (fail-open): a failing hook never blocks the agent. stdout is shown to
 # the model as a <system-reminder> and echoed to the terminal. Receives a

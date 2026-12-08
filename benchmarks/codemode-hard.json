@@ -1,0 +1,58 @@
+{
+  "suiteVersion": 1,
+  "model": "scripted (configured model deepseek-v4.1-flash:cloud unused)",
+  "recordedAt": "2026-12-08T09:41:51.904Z",
+  "scripted": true,
+  "tasks": [
+    {
+      "id": "locate-loop-policies",
+      "ok": true,
+      "wallMs": 9,
+      "requests": 2,
+      "toolCalls": 1,
+      "freshInput": 2871,
+      "cachedInput": 0,
+      "cacheWriteInput": 0,
+      "output": 247,
+      "hitRate": 0,
+      "costUsd": null,
+      "notes": ["no pricing for model scripted"],
+      "finalContextTokens": 1651,
+      "requestsDetail": [
+        {
+          "index": 1,
+          "systemChars": 3894,
+          "toolsChars": 797,
+          "messagesChars": 189,
+          "promptChars": 4880,
+          "promptTokens": 1220,
+          "outputChars": 806,
+          "outputTokens": 202
+        },
+        {
+          "index": 2,
+          "systemChars": 3894,
+          "toolsChars": 797,
+          "messagesChars": 1913,
+          "promptChars": 6604,
+          "promptTokens": 1651,
+          "outputChars": 179,
+          "outputTokens": 45
+        }
+      ],
+      "finalAnswerChars": 152
+    }
+  ],
+  "codeMode": "hard",
+  "caveat": "Scripted model: the assistant turns are a fixed plan, so this measures the mechanism (API round-trips and context tokens per strategy) against the real repository. It does NOT measure whether a real model would write, or prefer, the Run script when offered both.",
+  "totals": {
+    "requests": 2,
+    "toolCalls": 1,
+    "freshInput": 2871,
+    "cachedInput": 0,
+    "output": 247,
+    "hitRate": 0,
+    "costUsd": null,
+    "wallMs": 9
+  }
+}
