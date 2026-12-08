@@ -356,10 +356,16 @@ async function main(): Promise<void> {
       process.exitCode = 2;
       return;
     }
-    if (!dryRun && !process.env.ANTHROPIC_API_KEY) {
-      // The live arm calls the real provider and costs real money.
+    // The live arm needs a usable provider, not specifically an Anthropic key:
+    // StackPilot also runs against Ollama/OpenAI-compatible endpoints. Let the
+    // config loader decide, and turn its ConfigError into one clean line.
+    let appConfig: AppConfig;
+    try {
+      appConfig = loadAppConfig(process.env);
+    } catch (err) {
       process.stderr.write(
-        "# live code-mode run needs ANTHROPIC_API_KEY (or pass --dry-run for the scripted fixture)\n",
+        `# ${err instanceof Error ? err.message : String(err)}\n` +
+          "# (or pass --dry-run for the scripted fixture, which needs no provider)\n",
       );
       process.exitCode = 2;
       return;
@@ -371,7 +377,6 @@ async function main(): Promise<void> {
       process.exitCode = 2;
       return;
     }
-    const appConfig = loadAppConfig(process.env);
     for (const mode of modes) {
       const outPath = arg("--out") ?? `benchmarks/codemode-${mode}.json`;
       process.stderr.write(

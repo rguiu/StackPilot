@@ -197,3 +197,60 @@ prompt embeds `git status`, so any untracked or modified file moves them by a fe
 dozen characters. That is why `--codemode both` exists. Compare the paired
 quantities — request counts, the per-request token table, and the 78/22 split —
 rather than the absolute prefix size.
+
+---
+
+# LIVE arm — 2026-12-08
+
+**Real model, real provider: `deepseek-v4.1-flash:cloud` via the Ollama/OpenAI-compatible
+transport (routed through the aap proxy). One paired invocation:**
+`npm run bench -- --codemode both`. No Anthropic key required.
+
+| Metric                   |   M0 (off) |  M2 (hard) |        Δ |
+| ------------------------ | ---------: | ---------: | -------: |
+| API round-trips          |      **5** |      **7** | **+40%** |
+| Tool calls               |          6 |          6 |        0 |
+| Cumulative prompt tokens | **20,348** | **14,082** |   −30.8% |
+| Final context tokens     |     10,410 |      8,948 |   −14.0% |
+| Output tokens            |      1,146 |      1,486 |   +29.7% |
+| Answer size              |   1,463 ch |   1,088 ch |   −25.6% |
+| Wall clock               |   6,291 ms |   8,001 ms |     +27% |
+
+Artefacts: `codemode-off.live.json`, `codemode-hard.live.json`.
+
+## What happened
+
+The scripted arm assumes the model writes **one** script that composes the whole
+task. The live model did not. aap recorded **6 `Run` calls** (5,060 result tokens)
+across 7 requests — roughly one `Run` per turn, used as a **drop-in replacement
+for a single direct tool call** rather than as a composition primitive.
+
+So hard mode delivered exactly half of the intended effect:
+
+- **The schema win is real.** Fewer advertised tools → smaller prefix → −30.8% prompt
+  tokens and −14% final context, on a _live_ model.
+- **The round-trip win did not happen.** It went the other way: 5 → 7 requests,
+  because `Run` adds a layer without removing a hop when the script does one thing.
+
+This is the failure mode the scripted arm explicitly could not test, and it
+materialised on the first live run.
+
+## What this does and does not settle
+
+**Settled:** on this model, hard mode alone does not reduce round-trips. Offering a
+composition primitive is not the same as getting composition.
+
+**Not settled:** whether a stronger model composes. `deepseek-v4.1-flash` is a small,
+fast model; Claude-class models may write the multi-step script first time. That is a
+one-variable comparison worth running before drawing a general conclusion.
+
+**Also untested:** soft mode (Run available but not required) — the model might
+compose when the alternative is more expensive, rather than when it is refused.
+
+## The obvious next lever
+
+If the model will not compose unprompted, prompt it toward composition — put the
+multi-step instruction in the `Run` description itself ("prefer one script over
+several calls; the script may call several tools"), and make `direct_call_budget`
+actually enforced instead of advisory. The current `RUN_DESCRIPTION` example shows a
+single call, which may be teaching the wrong shape.
