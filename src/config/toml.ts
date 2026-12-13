@@ -172,7 +172,7 @@ function parseHooks(
 
 export function loadAppConfig(
   env: NodeJS.ProcessEnv,
-  overrides: { model?: string } = {},
+  overrides: { model?: string; requireApiKey?: boolean } = {},
   home: string = homedir(),
 ): AppConfig {
   const transport = resolveConfig(env, overrides, home);

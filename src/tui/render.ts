@@ -12,6 +12,7 @@ export function helpText(): string {
     "/help          this help",
     "/todos         show the session todo list",
     "/usage         cumulative tokens + cost this session",
+    "/audit         static harness check: prompt, tools, budgets",
     "/compact       summarize the conversation, restart the stack from it",
     "/config        tools (multiselect) · auto-compact threshold",
     "/mode          switch between Build and Plan (or tab at the prompt)",

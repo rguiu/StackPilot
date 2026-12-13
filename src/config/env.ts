@@ -83,14 +83,14 @@ export function normalizeAnthropicModel(model: string): string {
 
 export function resolveConfig(
   processEnv: NodeJS.ProcessEnv,
-  overrides: { model?: string } = {},
+  overrides: { model?: string; requireApiKey?: boolean } = {},
   home: string = homedir(),
 ): TransportConfig {
   const env = effectiveEnv(processEnv, home);
   const bedrock = useBedrock(env);
 
   const apiKey = env.ANTHROPIC_API_KEY ?? "";
-  if (!bedrock && !apiKey) {
+  if (!bedrock && !apiKey && overrides.requireApiKey !== false) {
     throw new ConfigError(
       "no API key: set ANTHROPIC_API_KEY or add it to the env block of ~/.claude/settings.json",
     );

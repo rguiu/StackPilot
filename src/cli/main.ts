@@ -6,6 +6,7 @@
 //   stackpilot -p "…"          one turn, print result, exit
 //   stackpilot --yolo          skip permission prompts
 //   stackpilot --model <id>    override model
+//   stackpilot audit           static harness audit (no API call)
 
 import { homedir } from "node:os";
 import process from "node:process";
@@ -28,6 +29,7 @@ import { runHook, logHookResult } from "../core/hooks.js";
 import { openMemoryDb, storeSessionMeta } from "../tools/memory.js";
 import type { SessionState } from "../core/policies.js";
 import { parseArgs, versionString } from "./args.js";
+import { runAudit } from "./audit.js";
 import { openStore, pickSession } from "./session.js";
 import type { RunDeps } from "./io.js";
 import { runHeadless, runRepl } from "./io.js";
@@ -130,6 +132,10 @@ async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   if (args.version) {
     process.stdout.write(versionString() + "\n");
+    return;
+  }
+  if (args.audit) {
+    process.exitCode = runAudit(args);
     return;
   }
 
