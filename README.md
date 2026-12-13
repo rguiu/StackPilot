@@ -161,6 +161,10 @@ signals. `--json` emits the metrics + findings for a baseline diff;
 `--strict` exits non-zero on high-severity findings. `/audit` runs the same
 checks against the live session.
 
+The companion smoke suite (`npm run eval`) runs real tasks through the CLI and
+records pass/fail, cost, and tokens. See [evals/README.md](evals/README.md) for
+the baseline workflow.
+
 ### Context policies
 
 - **Tool-result paging:** truncates long outputs in the stack, stores full
@@ -266,6 +270,7 @@ npm run test            # vitest run
 npm run lint            # eslint
 npm run format:check    # prettier --check
 npm run audit           # static harness audit
+npm run eval            # smoke eval suite (real API calls)
 ```
 
 Requires Node >= 20. ESM, strict mode. Runtime deps: `@clack/prompts`, `smol-toml`, `better-sqlite3`.
@@ -276,4 +281,6 @@ Requires Node >= 20. ESM, strict mode. Runtime deps: `@clack/prompts`, `smol-tom
 - [IMPLEMENTATION.md](docs/IMPLEMENTATION.md) — architecture reference
 - [CHANGELOG.md](docs/CHANGELOG.md) — chronological feature log
 - [OPTIMIZATION_IDEAS.md](docs/OPTIMIZATION_IDEAS.md) — cache/tool/provider ideas
+- [HARNESS_IDEAS.md](docs/HARNESS_IDEAS.md) — ideas from Anthropic's engineering writing
+- [evals/README.md](evals/README.md) — smoke suite and baseline workflow
 - [docs/protocol/](docs/protocol/) — Claude Code wire behavior analysis

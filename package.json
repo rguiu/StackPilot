@@ -31,6 +31,7 @@
     "test:watch": "vitest",
     "audit": "tsx src/cli/main.ts audit",
     "audit:strict": "tsx src/cli/main.ts audit --strict",
+    "eval": "node scripts/eval.mjs",
     "lint": "eslint .",
     "lint:fix": "eslint --fix .",
     "format": "prettier --write .",

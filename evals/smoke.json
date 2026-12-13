@@ -1,0 +1,60 @@
+{
+  "name": "smoke",
+  "tasks": [
+    {
+      "id": "default-model",
+      "prompt": "Read src/config/types.ts and answer: what is the value of DEFAULT_MODEL? Reply with only the value, no backticks or explanation.",
+      "timeoutMs": 180000,
+      "graders": [
+        { "type": "contains", "value": "claude-haiku-4-5" },
+        { "type": "maxCost", "value": 0.25 }
+      ]
+    },
+    {
+      "id": "prompt-file",
+      "prompt": "Which file defines buildSystemPrompt? Reply with the repo-relative path only.",
+      "timeoutMs": 180000,
+      "graders": [
+        { "type": "contains", "value": "src/core/prompt.ts" },
+        { "type": "maxCost", "value": 0.25 }
+      ]
+    },
+    {
+      "id": "cache-class",
+      "prompt": "Which class in src/core/cache.ts tracks cache hits and misses? Reply with only the class name.",
+      "timeoutMs": 180000,
+      "graders": [
+        { "type": "contains", "value": "CacheLedger" },
+        { "type": "maxCost", "value": 0.25 }
+      ]
+    },
+    {
+      "id": "readmore-tool",
+      "prompt": "Which tool should be used to expand a truncated tool result? Reply with only the tool name.",
+      "timeoutMs": 180000,
+      "graders": [
+        { "type": "contains", "value": "ReadMore" },
+        { "type": "maxCost", "value": 0.25 }
+      ]
+    },
+    {
+      "id": "no-vector-db",
+      "prompt": "Does StackPilot's package.json depend on a vector database? Answer with 'no' or 'yes', then name one search mechanism the project uses instead (for example SQLite FTS or ripgrep).",
+      "timeoutMs": 180000,
+      "graders": [
+        { "type": "regex", "value": "\\bno\\b" },
+        { "type": "regex", "value": "sqlite|fts|grep" },
+        { "type": "maxCost", "value": 0.25 }
+      ]
+    },
+    {
+      "id": "compact-threshold",
+      "prompt": "What is the default auto-compaction threshold in tokens, as documented in config.example.toml? Reply with only the number.",
+      "timeoutMs": 180000,
+      "graders": [
+        { "type": "regex", "value": "160[,.]?000" },
+        { "type": "maxCost", "value": 0.25 }
+      ]
+    }
+  ]
+}
