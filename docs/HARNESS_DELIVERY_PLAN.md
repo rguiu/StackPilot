@@ -79,8 +79,8 @@ PR 2 (TUI) ──► PR 3 (audit) ──► PR 4 (evals)
 
 ## Not in git
 
-- HTML report: `~/.stackpilot/reports/harness-report.html`
-- cAItalog entry: `http://127.0.0.1:8788/d/stackpilot-harness-report/`
+- The rendered HTML report and its local catalog entry are not part of this
+  repository.
 - `evals/results/` is ignored.
 
 ## Verification per PR
