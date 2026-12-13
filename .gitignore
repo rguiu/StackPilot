@@ -4,4 +4,5 @@ dist/
 .DS_Store
 coverage/
 .stackpilot/
+evals/results/
 TASK_PLAN.md
