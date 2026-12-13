@@ -2,6 +2,7 @@
 // string so it can be unit-tested without a terminal.
 
 import { bold, dim, green, magenta, red, yellow } from "./ansi.js";
+import { compactLines, sanitizeToolOutput } from "./screen.js";
 import type { TurnStats } from "../core/loop.js";
 import { formatUsd } from "../core/cost.js";
 import type { TodoItem } from "../tools/todo.js";
@@ -149,36 +150,46 @@ export function interrupted(): string {
 
 // --- Rich tool output ------------------------------------------------------
 
+const MAX_LINE_CHARS = 160;
+
+function clip(line: string): string {
+  return line.length > MAX_LINE_CHARS
+    ? `${line.slice(0, MAX_LINE_CHARS - 1)}…`
+    : line;
+}
+
+function gutter(lines: readonly string[]): string {
+  return lines
+    .map((line, i) =>
+      line.length === 0
+        ? ""
+        : dim(`${i === 0 ? "  ⎿  " : "     "}${clip(line)}`),
+    )
+    .join("\n");
+}
+
+// Compact summary of a tool result. The full output is still on disk / in the
+// session store; the transcript only needs enough to know what happened.
 export function richToolOutput(
   toolName: string,
   output: string,
   isError: boolean,
 ): string {
+  const clean = sanitizeToolOutput(output).trimEnd();
+
   if (isError) {
-    const first = output.split("\n").slice(0, 3).join("\n");
-    return red(`✗ ${toolName}: ${first}`);
+    const lines = compactLines((clean || "(tool failed)").split("\n"), 6);
+    return lines
+      .map((line, i) => red(`${i === 0 ? "  ⎿  ✗ " : "     "}${clip(line)}`))
+      .join("\n");
   }
 
-  // Write/Edit/Patch return a short status line ("wrote …", "replaced N …",
-  // "patched …"), not a diff — show it as a success line. (renderDiff/diffLine
-  // remain available for callers that actually have +/- diff text.)
   if (toolName === "Write" || toolName === "Edit" || toolName === "Patch") {
-    return green(`✓ ${output}`);
+    return green(`  ⎿  ✓ ${clip(clean.split("\n")[0] ?? "")}`);
   }
 
-  if (toolName === "Read" || toolName === "Grep") {
-    const lines = output.split("\n");
-    if (lines.length <= 15) return dim(output);
-    const head = lines.slice(0, 12).join("\n");
-    const tail = lines.slice(-3).join("\n");
-    return `${dim(head)}\n${dim("  …")}\n${dim(tail)}\n${dim(`${lines.length} lines total`)}`;
-  }
+  if (clean.length === 0) return dim("  ⎿  (no output)");
 
-  if (output.length > 500) {
-    return dim(
-      output.slice(0, 500) + `\n${dim(`… ${output.length - 500} more chars`)}`,
-    );
-  }
-
-  return output;
+  const limit = toolName === "Read" || toolName === "Grep" ? 8 : 6;
+  return gutter(compactLines(clean.split("\n"), limit));
 }
