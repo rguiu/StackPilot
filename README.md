@@ -57,6 +57,9 @@ stackpilot --yolo
 # JSON output (for scripting)
 stackpilot -p "explain cache.ts" --json
 
+# Static harness audit: prompt, tools, budgets (no API call)
+stackpilot audit
+
 # Print version + build commit (handy for spotting a stale global link)
 stackpilot --version
 ```
@@ -148,6 +151,16 @@ verifies them after. Dollar cost meter with configurable pricing tables
 (cross-validated against the aap proxy). 3 of 4 Anthropic cache breakpoints
 used — static rules, dynamic instructions, moving messages.
 
+### Harness audit
+
+`stackpilot audit` assembles the same prompt, tool metadata, instructions, and
+config a real session uses, then reports static findings: effort boosters,
+verification rituals, prescribed delegation, duplicated tool guidance, prompt
+and schema size, hidden budgets, overlapping tools, and missing resource
+signals. `--json` emits the metrics + findings for a baseline diff;
+`--strict` exits non-zero on high-severity findings. `/audit` runs the same
+checks against the live session.
+
 ### Context policies
 
 - **Tool-result paging:** truncates long outputs in the stack, stores full
@@ -190,20 +203,21 @@ Thinking budget pass-through for Sonnet/Opus.
 
 ## Slash commands
 
-| Command          | Action                                  |
-| ---------------- | --------------------------------------- |
-| `/help`          | Show help                               |
-| `/todos`         | Show task list                          |
-| `/usage`         | Show turn stats                         |
-| `/compact`       | Manual compaction                       |
-| `/config`        | Configure tools, auto-compact threshold |
-| `/exit`, `/quit` | Exit                                    |
+| Command          | Action                                        |
+| ---------------- | --------------------------------------------- |
+| `/help`          | Show help                                     |
+| `/todos`         | Show task list                                |
+| `/usage`         | Show turn stats                               |
+| `/audit`         | Static harness check (prompt, tools, budgets) |
+| `/compact`       | Manual compaction                             |
+| `/config`        | Configure tools, auto-compact threshold       |
+| `/exit`, `/quit` | Exit                                          |
 
 ## Architecture
 
 ```
 src/
-├── cli/main.ts          Entry point (REPL, -p, -c, --yolo, --json)
+├── cli/main.ts          Entry point (REPL, -p, -c, --yolo, --json, audit)
 ├── config.ts            Env + TOML config resolution
 ├── core/
 │   ├── loop.ts          Turn orchestration (request→tool→request)
@@ -215,6 +229,7 @@ src/
 │   ├── cost.ts          Dollar cost computation
 │   ├── hooks.ts         Hook runner (pre/post tool, session)
 │   ├── policies.ts      Context policies (paging, dedup, eviction)
+│   ├── audit.ts         Static harness audit rules
 │   └── subagent.ts      Isolated subagent turn loop
 ├── session/
 │   ├── events.ts        SessionEvent types + validation
@@ -247,9 +262,10 @@ src/
 ```bash
 npm install
 npm run typecheck       # tsc --noEmit
-npm run test            # vitest run (90 tests)
+npm run test            # vitest run
 npm run lint            # eslint
 npm run format:check    # prettier --check
+npm run audit           # static harness audit
 ```
 
 Requires Node >= 20. ESM, strict mode. Runtime deps: `@clack/prompts`, `smol-toml`, `better-sqlite3`.

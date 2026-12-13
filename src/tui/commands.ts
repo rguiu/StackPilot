@@ -12,6 +12,7 @@ import {
   usageSummary,
 } from "./render.js";
 import { runCompact } from "../core/compact.js";
+import { auditHarness, formatAuditReport } from "../core/audit.js";
 import { formatUsd } from "../core/cost.js";
 import { reduce } from "../core/reducer.js";
 import { saveConfigPatch } from "../config.js";
@@ -221,7 +222,21 @@ export function handleSlashCommand(
   else if (line === "/usage")
     process.stdout.write(usageSummary(ctx.turns) + "\n");
   else if (line === "/compact") void doCompact("manual", ctx);
-  else if (line === "/config") void doConfig(ctx);
+  else if (line === "/audit") {
+    const report = auditHarness({
+      system: ctx.system,
+      tools: ctx.registry.defs.map((d) => ({
+        name: d.name,
+        description: d.description,
+        inputSchema: d.inputSchema,
+      })),
+      config: {
+        autoCompactAtTokens: ctx.autoCompactState.value,
+        toolContractionRounds: ctx.toolContractionRounds,
+      },
+    });
+    process.stdout.write(formatAuditReport(report) + "\n");
+  } else if (line === "/config") void doConfig(ctx);
   else if (line === "/mode" || line.startsWith("/mode ")) {
     const arg = line.slice("/mode".length).trim();
     ctx.mode.current = arg
