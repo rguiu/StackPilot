@@ -58,12 +58,23 @@ describe("buildSystemPrompt", () => {
     expect(prompt).not.toContain("Coding conventions");
   });
 
-  it("includes tool usage guidance", () => {
+  it("keeps high-value tool guidance without routing rules", () => {
     const prompt = buildSystemPrompt(cwd, model, "", "", null);
     expect(prompt).toContain("Tool usage");
-    expect(prompt).toContain("Glob for file discovery");
-    expect(prompt).toContain("Grep for content search");
-    expect(prompt).toContain("Agent with subagent_type=explore");
+    expect(prompt).toContain("Read before you write");
+    expect(prompt).toContain("Make independent tool calls in parallel");
+    expect(prompt).toContain("Subagent results are text-only");
+    expect(prompt).not.toContain("Glob for file discovery");
+    expect(prompt).not.toContain("Agent with subagent_type=explore");
+  });
+
+  it("uses completion criteria instead of a debugging ritual", () => {
+    const prompt = buildSystemPrompt(cwd, model, "", "", null);
+    expect(prompt).toContain("Verification");
+    expect(prompt).toContain('Know what "done" means');
+    expect(prompt).toContain("reproduce it before diagnosing");
+    expect(prompt).not.toContain("Reproduce before you diagnose");
+    expect(prompt).not.toContain("blast radius of your change");
   });
 
   it("includes instructions section when provided", () => {
