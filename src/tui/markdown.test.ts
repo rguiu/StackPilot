@@ -50,6 +50,24 @@ describe("MarkdownRenderer.push", () => {
     expect(closed).toContain("└");
   });
 
+  it("renders each code line once, not again as it streams", () => {
+    const md = new MarkdownRenderer();
+    expect(md.push("```ts\n")).toBe("");
+    expect(md.push("const x = 1;\n")).toBe("");
+    const closed = md.push("```\n");
+    expect(closed.split("const x = 1;")).toHaveLength(2);
+  });
+
+  it("truncates very long code blocks", () => {
+    const md = new MarkdownRenderer();
+    md.push("```\n");
+    const body = Array.from({ length: 40 }, (_, i) => `line${i + 1}`);
+    md.push(body.join("\n") + "\n");
+    const closed = md.push("```\n");
+    expect(closed).toContain("lines omitted");
+    expect(closed).toContain("line40");
+  });
+
   it("flush drains a buffered partial line", () => {
     const md = new MarkdownRenderer();
     md.push("trailing text with no newline");
