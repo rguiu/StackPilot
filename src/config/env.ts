@@ -26,11 +26,61 @@ export function claudeSettingsEnv(home: string): Record<string, string> {
   }
 }
 
+// Precedence, lowest first: the env block of ~/.claude/settings.json, then
+// [provider] defaults from the StackPilot config file, then the real shell
+// environment. An explicit export always wins, so a one-off
+// `ANTHROPIC_BASE_URL=... stackpilot` still overrides the stored choice.
 export function effectiveEnv(
   env: NodeJS.ProcessEnv,
   home: string,
+  defaults: NodeJS.ProcessEnv = {},
 ): NodeJS.ProcessEnv {
-  return { ...claudeSettingsEnv(home), ...env };
+  return { ...claudeSettingsEnv(home), ...defaults, ...env };
+}
+
+export const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
+
+export type ProviderName = "anthropic" | "bedrock" | "ollama";
+
+// The [provider] table of ~/.stackpilot/config.toml: the backend choice kept in
+// a file so `stackpilot` works without exports, while env vars stay the escape
+// hatch for throwaway runs.
+export interface ProviderConfig {
+  name?: ProviderName;
+  baseUrl?: string;
+  model?: string;
+  authToken?: string;
+  apiKey?: string;
+}
+
+// Translate a [provider] table into the env-var vocabulary the transport reads,
+// so config resolution keeps one path.
+export function providerEnvDefaults(p: ProviderConfig): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  if (p.name === "bedrock") out.CLAUDE_CODE_USE_BEDROCK = "1";
+
+  const baseUrl =
+    p.baseUrl ?? (p.name === "ollama" ? DEFAULT_OLLAMA_URL : undefined);
+  if (baseUrl) {
+    const key =
+      p.name === "bedrock"
+        ? "ANTHROPIC_BEDROCK_BASE_URL"
+        : "ANTHROPIC_BASE_URL";
+    out[key] = baseUrl;
+  }
+
+  if (p.model) out.STACKPILOT_MODEL = p.model;
+  if (p.apiKey) out.ANTHROPIC_API_KEY = p.apiKey;
+  if (p.authToken) out.ANTHROPIC_AUTH_TOKEN = p.authToken;
+
+  // Ollama ignores credentials but the transport still has to start, and it
+  // sends a bearer whenever the API key is empty. Any placeholder satisfies the
+  // check without pretending to be a real secret.
+  if (p.name === "ollama" && !p.apiKey && !p.authToken) {
+    out.ANTHROPIC_AUTH_TOKEN = "ollama";
+  }
+
+  return out;
 }
 
 export function useBedrock(env: NodeJS.ProcessEnv): boolean {
@@ -85,8 +135,9 @@ export function resolveConfig(
   processEnv: NodeJS.ProcessEnv,
   overrides: { model?: string; requireApiKey?: boolean } = {},
   home: string = homedir(),
+  defaults: NodeJS.ProcessEnv = {},
 ): TransportConfig {
-  const env = effectiveEnv(processEnv, home);
+  const env = effectiveEnv(processEnv, home, defaults);
   const bedrock = useBedrock(env);
 
   const apiKey = env.ANTHROPIC_API_KEY ?? "";
