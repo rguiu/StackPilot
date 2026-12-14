@@ -121,7 +121,8 @@ export const writeTool: ToolDef = {
 export const editTool: ToolDef = {
   name: "Edit",
   description:
-    "Exact-string replacement in a file. old_string must match exactly once unless replace_all.",
+    "Exact-string replacement in a file. old_string must match exactly once " +
+    "unless replace_all. Use Patch for a multi-hunk unified diff.",
   runPermitless: false,
   inputSchema: {
     type: "object",
