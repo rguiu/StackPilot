@@ -77,6 +77,24 @@ describe("buildSystemPrompt", () => {
     expect(prompt).not.toContain("blast radius of your change");
   });
 
+  it("includes resource signals when provided", () => {
+    const prompt = buildSystemPrompt(cwd, model, "", "", null, [], {
+      maxIterations: 200,
+      autoCompactAtTokens: 160000,
+    });
+    expect(prompt).toContain("Resources");
+    expect(prompt).toContain("200 tool iterations");
+    expect(prompt).toContain("160000 tokens");
+    expect(prompt).toContain("do not stop early");
+  });
+
+  it("omits resource signals when there is nothing to show", () => {
+    const prompt = buildSystemPrompt(cwd, model, "", "", null, [], {
+      autoCompactAtTokens: 0,
+    });
+    expect(prompt).not.toContain("# Resources");
+  });
+
   it("includes instructions section when provided", () => {
     const instructions = "Custom project instructions here.";
     const prompt = buildSystemPrompt(cwd, model, instructions, "", null);

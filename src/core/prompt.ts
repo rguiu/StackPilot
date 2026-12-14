@@ -8,6 +8,11 @@ export interface GitContext {
   recentCommits: string;
 }
 
+export interface ResourceSignals {
+  maxIterations?: number;
+  autoCompactAtTokens?: number;
+}
+
 function execGit(args: string[], cwd: string): string {
   try {
     return execFileSync("git", args, { cwd, encoding: "utf8" }).trimEnd();
@@ -59,6 +64,7 @@ export function buildSystemPrompt(
   skillsText: string,
   gitCtx: GitContext | null,
   deferredTools: { name: string; description: string }[] = [],
+  resources?: ResourceSignals,
 ): string {
   const sections: string[] = [];
 
@@ -108,6 +114,26 @@ export function buildSystemPrompt(
     "- When referencing code, use the pattern file_path:line_number.",
     "- Subagent results are text-only — delegate research, don't duplicate it.",
   );
+
+  if (resources) {
+    const lines: string[] = [];
+    if (resources.maxIterations !== undefined) {
+      lines.push(
+        `- This turn allows up to ${resources.maxIterations} tool iterations. Use what the task needs; do not stop early just because the limit is visible.`,
+      );
+    }
+    if (
+      resources.autoCompactAtTokens !== undefined &&
+      resources.autoCompactAtTokens > 0
+    ) {
+      lines.push(
+        `- The conversation compacts automatically around ${resources.autoCompactAtTokens} tokens, so long work can continue.`,
+      );
+    }
+    if (lines.length > 0) {
+      sections.push("", "# Resources", ...lines);
+    }
+  }
 
   if (deferredTools.length > 0) {
     sections.push(

@@ -176,6 +176,10 @@ async function main(): Promise<void> {
     formatAvailableSkills(skills),
     getGitContext(cwd),
     registry.deferredTools(),
+    {
+      maxIterations: appConfig.maxIterations,
+      autoCompactAtTokens: appConfig.autoCompactAtTokens,
+    },
   );
   const ledger = new CacheLedger();
   const hooks = appConfig.hooks;
