@@ -63,6 +63,10 @@ export function runAudit(args: AuditArgs): number {
     skillsText,
     getGitContext(cwd),
     registry.deferredTools(),
+    {
+      maxIterations: appConfig.maxIterations,
+      autoCompactAtTokens: appConfig.autoCompactAtTokens,
+    },
   );
 
   const report = auditHarness({
