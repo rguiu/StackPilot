@@ -70,6 +70,43 @@ stackpilot --version
 > `stackpilot --version` prints the git commit the running binary was built
 > from — if it doesn't match your checkout's HEAD, re-run `npm run build`.
 
+### Choosing a backend
+
+`~/.stackpilot/config.toml` can name the backend, so a bare `stackpilot` runs
+without any exports:
+
+```toml
+[provider]
+name = "ollama"                        # anthropic | bedrock | ollama
+model = "deepseek-v4.1-flash:cloud"
+```
+
+Precedence, lowest first: the `env` block of `~/.claude/settings.json`, then the
+`[provider]` table, then your shell environment. An explicit
+`ANTHROPIC_BASE_URL=... stackpilot` or `--model` still wins for a one-off.
+
+`name = "ollama"` needs no credential — Ollama ignores auth, but the transport
+has to send one to start, so a placeholder is used. Ollama 0.40+ serves the
+Anthropic Messages API directly, so there is no translation layer in between.
+
+Two things worth setting for a local proxy:
+
+```toml
+maxTokens = 32000                        # thinking models need room
+[provider]
+baseUrl = "http://127.0.0.1:8080/ollama" # written by `aap route --write stackpilot`
+```
+
+`maxTokens` is the per-response output budget. A verbose reasoning model can
+spend the whole 8192 default on thinking and get cut off before it emits a tool
+call; the truncated turn is now noted in the session line instead of ending
+silently.
+
+Every request carries `x-stackpilot-session` with the conversation id, so a
+profiling proxy such as aap attributes a run — and its subagents — to one trace
+without a session id in the URL. `aap route --write stackpilot` writes the
+`[provider]` block above for you.
+
 ### Amazon Bedrock
 
 StackPilot speaks the Bedrock wire protocol (AWS binary event-stream) in

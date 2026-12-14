@@ -14,6 +14,7 @@ import {
   DEFAULT_CACHE_PREWARM_IDLE_MS,
   DEFAULT_COMPACT_SUMMARY_MAX_CHARS,
   DEFAULT_MAX_ITERATIONS,
+  DEFAULT_OLLAMA_URL,
   DEFAULT_SUBAGENT_MAX_ITERATIONS,
   DEFAULT_TOOL_CONTRACTION_ROUNDS,
   loadAppConfig,
@@ -299,6 +300,16 @@ describe("Bedrock config", () => {
     expect(() => resolveConfig({}, {}, noHome)).toThrow(ConfigError);
   });
 
+  it("accepts ANTHROPIC_AUTH_TOKEN instead of an API key", () => {
+    const cfg = resolveConfig(
+      { ANTHROPIC_AUTH_TOKEN: "oauth-1", ANTHROPIC_API_KEY: "" },
+      {},
+      noHome,
+    );
+    expect(cfg.authToken).toBe("oauth-1");
+    expect(cfg.apiKey).toBe("");
+  });
+
   it("direct-Anthropic mode sets provider anthropic", () => {
     const cfg = resolveConfig({ ANTHROPIC_API_KEY: "k" }, {}, noHome);
     expect(cfg.provider).toBe("anthropic");
@@ -346,6 +357,7 @@ describe("Bedrock config", () => {
     // ANTHROPIC_* vars, but settings.json does. Effective env must pick them up.
     const settingsHome = mkdtempSync(join(tmpdir(), "sp-settings-"));
     mkdirSync(join(settingsHome, ".claude"), { recursive: true });
+    mkdirSync(join(settingsHome, ".stackpilot"), { recursive: true });
     writeFileSync(
       join(settingsHome, ".claude", "settings.json"),
       JSON.stringify({
@@ -363,5 +375,133 @@ describe("Bedrock config", () => {
     expect(cfg.model).toBe("eu.anthropic.claude-opus-4-8");
     expect(cfg.region).toBe("eu-west-1");
     rmSync(settingsHome, { recursive: true, force: true });
+  });
+});
+
+describe("maxTokens", () => {
+  it("overrides the 8192 default and rejects a nonsense cap", () => {
+    writeFileSync(join(dir, "maxtok.toml"), "maxTokens = 32000\n");
+    expect(loadAppConfig(env("maxtok.toml")).transport.maxTokens).toBe(32000);
+
+    writeFileSync(join(dir, "bad-maxtok.toml"), "maxTokens = 0\n");
+    expect(() => loadAppConfig(env("bad-maxtok.toml"))).toThrow(
+      /maxTokens must be >= 1/,
+    );
+  });
+});
+
+describe("[provider] config", () => {
+  it("selects Ollama from the config file with no credentials in the shell", () => {
+    writeFileSync(
+      join(dir, "ollama.toml"),
+      [
+        "[provider]",
+        'name = "ollama"',
+        'model = "deepseek-v4.1-flash:cloud"',
+        "",
+      ].join("\n"),
+    );
+    // A shell with nothing but the config path: the case that used to throw
+    // "no API key".
+    const cfg = loadAppConfig({
+      STACKPILOT_CONFIG: join(dir, "ollama.toml"),
+    });
+    expect(cfg.transport.provider).toBe("anthropic");
+    expect(cfg.transport.baseUrl).toBe(DEFAULT_OLLAMA_URL);
+    expect(cfg.transport.model).toBe("deepseek-v4.1-flash:cloud");
+    expect(cfg.transport.authToken).toBe("ollama");
+    expect(cfg.transport.apiKey).toBe("");
+  });
+
+  it("honours an explicit baseUrl and credentials", () => {
+    writeFileSync(
+      join(dir, "remote.toml"),
+      [
+        "[provider]",
+        'name = "ollama"',
+        'baseUrl = "http://gpu-box:11434"',
+        'authToken = "secret-token"',
+        "",
+      ].join("\n"),
+    );
+    const cfg = loadAppConfig({ STACKPILOT_CONFIG: join(dir, "remote.toml") });
+    expect(cfg.transport.baseUrl).toBe("http://gpu-box:11434");
+    expect(cfg.transport.authToken).toBe("secret-token");
+  });
+
+  it("lets the shell environment override the stored choice", () => {
+    writeFileSync(
+      join(dir, "ollama2.toml"),
+      [
+        "[provider]",
+        'name = "ollama"',
+        'model = "from-file"',
+        'baseUrl = "http://from-file:11434"',
+        "",
+      ].join("\n"),
+    );
+    const cfg = loadAppConfig({
+      STACKPILOT_CONFIG: join(dir, "ollama2.toml"),
+      ANTHROPIC_BASE_URL: "http://from-shell:9999",
+      STACKPILOT_MODEL: "from-shell",
+    });
+    expect(cfg.transport.baseUrl).toBe("http://from-shell:9999");
+    expect(cfg.transport.model).toBe("from-shell");
+  });
+
+  it("lets --model override the stored model", () => {
+    writeFileSync(
+      join(dir, "ollama3.toml"),
+      ["[provider]", 'name = "ollama"', 'model = "from-file"', ""].join("\n"),
+    );
+    const cfg = loadAppConfig(
+      { STACKPILOT_CONFIG: join(dir, "ollama3.toml") },
+      { model: "from-flag" },
+    );
+    expect(cfg.transport.model).toBe("from-flag");
+  });
+
+  it("keeps settings.json below the config file", () => {
+    const settingsHome = mkdtempSync(join(tmpdir(), "sp-provider-home-"));
+    mkdirSync(join(settingsHome, ".claude"), { recursive: true });
+    mkdirSync(join(settingsHome, ".stackpilot"), { recursive: true });
+    writeFileSync(
+      join(settingsHome, ".claude", "settings.json"),
+      JSON.stringify({ env: { ANTHROPIC_BASE_URL: "http://from-settings" } }),
+    );
+    writeFileSync(
+      join(settingsHome, ".stackpilot", "config.toml"),
+      ["[provider]", 'name = "ollama"', ""].join("\n"),
+    );
+    const cfg = loadAppConfig({}, {}, settingsHome);
+    expect(cfg.transport.baseUrl).toBe(DEFAULT_OLLAMA_URL);
+    rmSync(settingsHome, { recursive: true, force: true });
+  });
+
+  it("still requires a credential when no provider is configured", () => {
+    writeFileSync(join(dir, "empty-provider.toml"), "[tools]\n");
+    expect(() =>
+      loadAppConfig({ STACKPILOT_CONFIG: join(dir, "empty-provider.toml") }),
+    ).toThrow(ConfigError);
+  });
+
+  it("rejects an unknown provider name", () => {
+    writeFileSync(
+      join(dir, "bad-provider.toml"),
+      ["[provider]", 'name = "together"', ""].join("\n"),
+    );
+    expect(() => loadAppConfig(env("bad-provider.toml"))).toThrow(
+      /\[provider\]\.name must be/,
+    );
+  });
+
+  it("rejects a non-string baseUrl", () => {
+    writeFileSync(
+      join(dir, "bad-baseurl.toml"),
+      ["[provider]", "baseUrl = 8080", ""].join("\n"),
+    );
+    expect(() => loadAppConfig(env("bad-baseurl.toml"))).toThrow(
+      /\[provider\]\.baseUrl must be a non-empty string/,
+    );
   });
 });
