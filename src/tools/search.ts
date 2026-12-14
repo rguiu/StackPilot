@@ -19,7 +19,8 @@ export const grepTool: ToolDef = {
   name: "Grep",
   description:
     "Search file contents with a regex (ripgrep). Supports context lines, " +
-    "case-insensitive mode, output modes, and file-type filtering.",
+    "case-insensitive mode, output modes, and file-type filtering. Prefer " +
+    "this over shelling out to grep/rg.",
   runPermitless: true,
   parallelSafe: true,
   inputSchema: {
@@ -165,6 +166,7 @@ export const globTool: ToolDef = {
   description:
     "Fast file discovery by glob pattern. Recursively walks directories to " +
     "locate files — replaces 'find' and 'ls' for any file-name search. " +
+    "Prefer this over shelling out. " +
     'Use patterns like "**/*.ts" (all TypeScript), "docs/**/*.md" (markdown ' +
     'in docs), or "*.json" (top-level only). Returns sorted relative paths. ' +
     "Skip dirs: .git, node_modules, dist.",

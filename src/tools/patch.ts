@@ -132,9 +132,10 @@ class PatchError extends Error {
 export const patchTool: ToolDef = {
   name: "Patch",
   description:
-    "Apply a unified diff to a file. Use for small, targeted changes — " +
-    "fewer tokens than Edit since unchanged context doesn't need quoting. " +
-    "The patch must apply cleanly to the current file contents.",
+    "Apply a unified diff (single or multi-hunk) to a file. Use Edit for a " +
+    "single exact-string replacement; use Patch when a diff is already " +
+    "available or the change spans multiple hunks. The patch must apply " +
+    "cleanly to the current file contents.",
   runPermitless: false,
   inputSchema: {
     type: "object",

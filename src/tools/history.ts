@@ -64,7 +64,10 @@ export function formatHits(hits: readonly SearchHit[]): string {
 export const searchHistoryTool: ToolDef = {
   name: "SearchHistory",
   description:
-    "Full-text search over ALL previously recorded agent sessions (prompts, responses, tool calls across projects). Use before solving a problem that may have been tackled before, e.g. 'have we fixed this file/error/topic previously?'.",
+    "Search raw recorded sessions through the local aap proxy (prompts, " +
+    "responses, tool calls across projects). Broader than SearchMemory; use " +
+    "when the local metadata index is not enough. Good for 'have we fixed " +
+    "this error/topic before?'.",
   runPermitless: true,
   inputSchema: {
     type: "object",
