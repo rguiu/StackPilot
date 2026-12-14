@@ -90,9 +90,13 @@ export function resolveConfig(
   const bedrock = useBedrock(env);
 
   const apiKey = env.ANTHROPIC_API_KEY ?? "";
-  if (!bedrock && !apiKey && overrides.requireApiKey !== false) {
+  // Gateways and OAuth flows authenticate with a bearer and blank the API key
+  // (aap does exactly this when it hands a client its environment), so either
+  // credential is enough to start.
+  const authToken = env.ANTHROPIC_AUTH_TOKEN ?? "";
+  if (!bedrock && !apiKey && !authToken && overrides.requireApiKey !== false) {
     throw new ConfigError(
-      "no API key: set ANTHROPIC_API_KEY or add it to the env block of ~/.claude/settings.json",
+      "no API key: set ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN, or add one to the env block of ~/.claude/settings.json",
     );
   }
 
@@ -130,6 +134,7 @@ export function resolveConfig(
       "",
     ),
     apiKey,
+    ...(authToken ? { authToken } : {}),
     model: normalizeAnthropicModel(requestedModel),
     maxTokens: 8192,
     retry: DEFAULT_RETRY,

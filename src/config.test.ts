@@ -299,6 +299,16 @@ describe("Bedrock config", () => {
     expect(() => resolveConfig({}, {}, noHome)).toThrow(ConfigError);
   });
 
+  it("accepts ANTHROPIC_AUTH_TOKEN instead of an API key", () => {
+    const cfg = resolveConfig(
+      { ANTHROPIC_AUTH_TOKEN: "oauth-1", ANTHROPIC_API_KEY: "" },
+      {},
+      noHome,
+    );
+    expect(cfg.authToken).toBe("oauth-1");
+    expect(cfg.apiKey).toBe("");
+  });
+
   it("direct-Anthropic mode sets provider anthropic", () => {
     const cfg = resolveConfig({ ANTHROPIC_API_KEY: "k" }, {}, noHome);
     expect(cfg.provider).toBe("anthropic");

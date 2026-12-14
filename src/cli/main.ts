@@ -151,6 +151,10 @@ async function main(): Promise<void> {
   const resolvedStore = await (store instanceof Promise
     ? store
     : Promise.resolve(store));
+  // Report the conversation id on every request so a local proxy attributes
+  // the whole session (including subagents, which share this config) to one
+  // trace instead of an idle-timeout bucket.
+  config.sessionId = resolvedStore.sessionId;
   const skills = discoverSkills(homedir(), findGitRoot(cwd));
   const memoryDb = openMemoryDb(homedir());
   const sessionState: SessionState = {
