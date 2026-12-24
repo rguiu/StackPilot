@@ -18,6 +18,7 @@ import {
 } from "./stream.js";
 import { streamBedrock } from "./bedrock.js";
 import { streamOpenAI } from "./openai.js";
+import { userAgent } from "../util/ua.js";
 
 // Re-export the shared transport surface (back-compat: callers import these
 // from "./anthropic.js").
@@ -41,6 +42,38 @@ export type {
   Provider,
 } from "./stream.js";
 
+const EXTENDED_CACHE_TTL_BETA = "extended-cache-ttl-2025-04-11";
+
+// Anthropic authenticates with x-api-key; OAuth credentials and gateways
+// authenticate with a bearer. The two are mutually exclusive here because a
+// proxy that sets ANTHROPIC_AUTH_TOKEN blanks ANTHROPIC_API_KEY on purpose.
+function authHeaders(cfg: TransportConfig): Record<string, string> {
+  if (!cfg.apiKey && cfg.authToken) {
+    return { authorization: `Bearer ${cfg.authToken}` };
+  }
+  return { "x-api-key": cfg.apiKey };
+}
+
+// Header set for every Messages request. x-aap-client and
+// x-stackpilot-session are the attribution contract of a local proxy: the first
+// labels the agent, the second keeps one conversation in one trace. StackPilot
+// gets its own session header because a proxy that fronts Ollama drops the
+// generic x-aap-session (it does not trust an arbitrary app to name a session),
+// but keeps per-agent ids. Both are inert against Anthropic and Ollama.
+export function requestHeaders(cfg: TransportConfig): Record<string, string> {
+  return {
+    "content-type": "application/json",
+    ...authHeaders(cfg),
+    "anthropic-version": "2023-06-01",
+    "user-agent": userAgent(),
+    "x-aap-client": "stackpilot",
+    ...(cfg.sessionId ? { "x-stackpilot-session": cfg.sessionId } : {}),
+    ...(cfg.cacheTtl === "1h"
+      ? { "anthropic-beta": EXTENDED_CACHE_TTL_BETA }
+      : {}),
+  };
+}
+
 // POST /v1/messages with stream:true. Emits text deltas through onText as
 // they arrive; resolves with the fully assembled assistant turn.
 export async function streamMessage(
@@ -52,14 +85,7 @@ export async function streamMessage(
   const res = await fetch(`${cfg.baseUrl}/v1/messages?beta=true`, {
     method: "POST",
     signal,
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": cfg.apiKey,
-      "anthropic-version": "2023-06-01",
-      ...(cfg.cacheTtl === "1h"
-        ? { "anthropic-beta": "extended-cache-ttl-2025-04-11" }
-        : {}),
-    },
+    headers: requestHeaders(cfg),
     body: JSON.stringify({
       model: cfg.model,
       max_tokens: cfg.maxTokens,

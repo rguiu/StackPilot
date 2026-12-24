@@ -70,24 +70,68 @@ stackpilot --version
 > `stackpilot --version` prints the git commit the running binary was built
 > from — if it doesn't match your checkout's HEAD, re-run `npm run build`.
 
-### Ollama / OpenAI-compatible
+### Choosing a backend
 
-If no Anthropic key is set but `OLLAMA_BASE_URL` is present, StackPilot uses
-the OpenAI-compatible `/chat/completions` transport automatically:
+`~/.stackpilot/config.toml` can name the backend, so a bare `stackpilot` runs
+without any exports:
+
+```toml
+[provider]
+name = "ollama"                        # anthropic | bedrock | ollama
+model = "deepseek-v4.1-flash:cloud"
+```
+
+Precedence, lowest first: the `env` block of `~/.claude/settings.json`, then the
+`[provider]` table, then your shell environment. An explicit
+`ANTHROPIC_BASE_URL=... stackpilot` or `--model` still wins for a one-off.
+
+`name = "ollama"` needs no credential — Ollama ignores auth, but the transport
+has to send one to start, so a placeholder is used. Ollama 0.40+ serves the
+Anthropic Messages API directly, so there is no translation layer in between.
+
+Two things worth setting for a local proxy:
+
+```toml
+maxTokens = 32000                        # thinking models need room
+[provider]
+baseUrl = "http://127.0.0.1:8080/ollama" # written by `aap route --write stackpilot`
+```
+
+`maxTokens` is the per-response output budget. A verbose reasoning model can
+spend the whole 8192 default on thinking and get cut off before it emits a tool
+call; the truncated turn is now noted in the session line instead of ending
+silently.
+
+Every request carries `x-stackpilot-session` with the conversation id, so a
+profiling proxy such as aap attributes a run — and its subagents — to one trace
+without a session id in the URL. `aap route --write stackpilot` writes the
+`[provider]` block above for you.
+
+#### OpenAI-compatible backends
+
+The `[provider]` table above drives the Messages API. For a server that speaks
+only OpenAI's `/chat/completions` — OpenAI, DeepSeek, Groq, LM Studio, vLLM,
+OpenRouter, or a proxy's `/openai` and `/deepseek` routes — select the OpenAI
+transport instead:
 
 ```bash
-export OLLAMA_BASE_URL=http://127.0.0.1:11434/v1
+export STACKPILOT_PROVIDER=openai          # or "ollama" to read OLLAMA_BASE_URL
+export OPENAI_BASE_URL=http://127.0.0.1:11434/v1
 export STACKPILOT_MODEL=deepseek-v4.1-flash:cloud
 stackpilot
 ```
 
-The same works through a local aap proxy (`OLLAMA_BASE_URL=http://127.0.0.1:8080/v1`).
-`STACKPILOT_PROVIDER=ollama` (or `openai`) forces this transport even when an
-Anthropic key is present. `OLLAMA_API_KEY` / `OPENAI_API_KEY` are optional and
-are sent as `Authorization: Bearer …` when set. Tool calls, streaming and
-provider-reported cached tokens are supported. Dollar cost is shown only when a
-matching `[pricing."<model>"]` table exists; Ollama Cloud is subscription-based,
-so usage is still reported without a dollar amount.
+With no credential at all and an `OLLAMA_BASE_URL` in the environment, this
+transport is selected automatically, so a machine without an Anthropic key still
+starts. `OPENAI_BASE_URL` alone does not select it — tooling sets that variable
+for unrelated reasons — so a gateway is always explicit. `OLLAMA_API_KEY` /
+`OPENAI_API_KEY` are optional and are sent as `Authorization: Bearer …` when
+set. Tool calls, streaming, reasoning blocks and provider-reported cached tokens
+are supported.
+
+The local Ollama daemon (0.40+) accepts both shapes. Prefer the `[provider]`
+route above for it: the Messages API path keeps `cache_control` markers intact,
+which the OpenAI mapping cannot express.
 
 ### Amazon Bedrock
 

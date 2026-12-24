@@ -4,6 +4,7 @@
 // ContentBlock[] so the loop, cache ledger and tools stay provider-agnostic.
 
 import type { ContentBlock, ToolResultBlock, ToolUseBlock } from "../types.js";
+import { userAgent } from "../util/ua.js";
 import {
   ApiError,
   MidStreamError,
@@ -368,11 +369,18 @@ export async function streamOpenAI(
   signal?: AbortSignal,
 ): Promise<StreamResult> {
   const base = cfg.baseUrl.replace(/\/$/, "");
+  // Same auth and attribution contract as the Messages transport
+  // (requestHeaders in anthropic.ts): a bearer credential from either variable,
+  // and the headers a local proxy uses to label the agent and the session.
+  const credential = cfg.apiKey || cfg.authToken;
   const headers: Record<string, string> = {
     "content-type": "application/json",
     accept: "text/event-stream",
+    "user-agent": userAgent(),
+    "x-aap-client": "stackpilot",
+    ...(cfg.sessionId ? { "x-stackpilot-session": cfg.sessionId } : {}),
+    ...(credential ? { authorization: `Bearer ${credential}` } : {}),
   };
-  if (cfg.apiKey) headers.authorization = `Bearer ${cfg.apiKey}`;
 
   const res = await fetch(`${base}/chat/completions`, {
     method: "POST",

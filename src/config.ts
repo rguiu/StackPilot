@@ -21,6 +21,10 @@ export {
   resolveBedrockModel,
   resolveConfig,
   normalizeAnthropicModel,
+  providerEnvDefaults,
+  DEFAULT_OLLAMA_URL,
+  type ProviderConfig,
+  type ProviderName,
 } from "./config/env.js";
 
 export { loadAppConfig, saveConfigPatch } from "./config/toml.js";

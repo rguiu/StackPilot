@@ -5,6 +5,35 @@
 # NOTE: "permanent" saves from /config rewrite this file and do not
 # preserve comments.
 
+# Which backend to talk to, so `stackpilot` runs with no exports. Precedence,
+# lowest first: the env block of ~/.claude/settings.json, then this table, then
+# your real shell environment — an explicit
+# `ANTHROPIC_BASE_URL=... stackpilot` still wins for a one-off.
+#
+# [provider]
+# name = "ollama"                        # anthropic | bedrock | ollama
+# baseUrl = "http://127.0.0.1:11434"     # default per name; omit to keep it
+# model = "deepseek-v4.1-flash:cloud"    # also settable with --model
+# # authToken = "..."                    # bearer, for OAuth tokens and gateways
+# # apiKey = "..."                       # x-api-key, for api.anthropic.com
+#
+# "ollama" needs no credential: Ollama ignores it, but the transport still has
+# to send one to start, so a placeholder is used. "bedrock" sets the switch and
+# routes baseUrl through ANTHROPIC_BEDROCK_BASE_URL, so a signing proxy needs
+# nothing else.
+#
+# To record runs through a local proxy, point baseUrl at it. StackPilot sends
+# x-stackpilot-session on every request, so the proxy attributes each
+# conversation without a session id in the URL:
+# baseUrl = "http://127.0.0.1:8080/ollama"   # aap route --write stackpilot
+
+# Max output tokens per response. Thinking models spend this budget on their
+# reasoning too, so a low cap cuts a turn off mid-thought: no tool call and,
+# for a model that never reaches the answer, no text either. The default is
+# 8192; raise it for verbose reasoners. A truncated turn is reported in the
+# session notes instead of ending the loop silently.
+# maxTokens = 32000
+
 # Auto-compaction threshold: when the last request's total input tokens
 # (fresh + cache reads + cache writes) exceed this, the session compacts
 # automatically. 0 disables.
