@@ -14,7 +14,7 @@
 | Ref                | Commit    | State                                    |
 | ------------------ | --------- | ---------------------------------------- |
 | `main`             | `6d1fa6c` | merge of PR #26, CI green                |
-| `feat/tui-sidebar` | `34c4979` | ahead of `main`, pushed, **PR #27 open** |
+| `feat/tui-sidebar` | `ce12455` | ahead of `main`, pushed, **PR #27 open** |
 
 PR #26 ("Consolidated pending work") merged the nine stacked PRs #18–#25 into
 `main` in one go; #18–#25 are closed and their content is verified present
