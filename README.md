@@ -183,10 +183,24 @@ support rewind/resume, and replay deterministically.
 
 ### TUI
 
-Inline terminal UI with readline input, Esc interrupt, spinner, permission
-prompts with session allowlists and deny-with-feedback, arrow-key session picker,
-streaming markdown rendering (headings, bold/italic, lists, fenced code
-blocks), and `!` prefix for direct shell commands.
+Full-screen terminal UI: a header bar, a scrolling transcript pane, a live
+session sidebar (model, context pressure, usage, cost, tasks, skills), a
+growing input box and a status footer. Everything that used to print inline —
+streaming markdown (headings, bold/italic, lists, fenced code blocks), tool
+output, slash-command results — appends to a transcript buffer that the painter
+windows into the frame.
+
+- Redraws on a per-row diff inside a synchronized-output block, so an idle frame
+  costs no writes.
+- The sidebar drops whole sections (with a `…` marker) when the terminal is too
+  short, and disappears entirely below 76 columns.
+- Esc interrupts, Tab switches Build/Plan, `!` runs a shell command, bracketed
+  paste keeps pasted newlines out of the prompt.
+- Permission prompts keep session allowlists and deny-with-feedback.
+- Text is measured in visible columns — ANSI sequences, CJK glyphs and emoji are
+  handled — so the sidebar column never drifts.
+
+Non-TTY runs (pipes, `-p`) never enter the full-screen path.
 
 ### Tools (14)
 
