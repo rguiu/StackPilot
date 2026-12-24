@@ -4,6 +4,7 @@ import type { HookConfig } from "../core/hooks.js";
 export class ConfigError extends Error {}
 
 export const DEFAULT_MODEL = "claude-haiku-4-5";
+export const DEFAULT_OLLAMA_MODEL = "deepseek-v4.1-flash:cloud";
 export const DEFAULT_AUTO_COMPACT_AT_TOKENS = 160_000;
 export const DEFAULT_MAX_TOOL_RESULT_CHARS = 10_000;
 // 0 disables. When set, an idle gap this long (ms) before the next REPL turn

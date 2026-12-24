@@ -17,6 +17,7 @@ import {
   type TransportConfig,
 } from "./stream.js";
 import { streamBedrock } from "./bedrock.js";
+import { streamOpenAI } from "./openai.js";
 
 // Re-export the shared transport surface (back-compat: callers import these
 // from "./anthropic.js").
@@ -90,7 +91,9 @@ export async function streamMessage(
 
 // Pick the raw (un-retried) transport for the configured provider.
 function transportFor(cfg: TransportConfig): StreamFn {
-  return cfg.provider === "bedrock" ? streamBedrock : streamMessage;
+  if (cfg.provider === "bedrock") return streamBedrock;
+  if (cfg.provider === "openai") return streamOpenAI;
+  return streamMessage;
 }
 
 // Build the retrying stream function for this config's provider.
