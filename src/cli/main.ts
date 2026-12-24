@@ -291,6 +291,9 @@ async function main(): Promise<void> {
       toolContractionRounds: appConfig.toolContractionRounds,
       compactSummaryMaxChars: appConfig.compactSummaryMaxChars,
       mode,
+      version: versionString().replace(/^stackpilot\s+/, ""),
+      home: homedir(),
+      skills: [...skills.keys()],
     });
     await fireSessionEnd();
     return;

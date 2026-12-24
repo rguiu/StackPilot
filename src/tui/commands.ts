@@ -1,10 +1,6 @@
 import { isCancel, multiselect, select, text } from "@clack/prompts";
 import { dim } from "./ansi.js";
-import {
-  InterruptController,
-  isAbort,
-  restoreReadlineTty,
-} from "./interrupt.js";
+import { isAbort } from "./interrupt.js";
 import {
   interrupted,
   helpText as renderHelpText,
@@ -23,6 +19,23 @@ import type { ModelPricing } from "../config.js";
 import type { HookConfig } from "../core/hooks.js";
 import type { TurnStats } from "../core/loop.js";
 import { modeLine, nextMode, parseMode, type ModeState } from "../core/mode.js";
+import type { InterruptController } from "./interrupt.js";
+
+// Terminal services the command layer needs. The app owns the full-screen
+// frame, so commands never write to stdout directly: they append to the
+// transcript, drive the activity indicator, and hand the terminal back to
+// clack for interactive dialogs.
+export interface CommandUi {
+  // Append output to the transcript pane.
+  write(text: string): void;
+  // Leave/restore the full-screen frame around a clack prompt.
+  suspend(): void;
+  resume(): void;
+  // Set the activity line (null clears it and marks the app idle).
+  setActivity(activity: string | null): void;
+  // Force a repaint (e.g. after a config change).
+  refresh(): void;
+}
 
 export interface CommandContext {
   store: SessionStore;
@@ -43,18 +56,17 @@ export interface CommandContext {
   toolContractionRounds?: number;
   compactSummaryMaxChars?: number;
   mode: ModeState;
-  startSpinner: (label: string) => void;
-  stopSpinner: () => void;
+  ui: CommandUi;
 }
 
 export async function doCompact(
   reason: "manual" | "auto",
   ctx: CommandContext,
 ): Promise<void> {
-  const { interrupt, startSpinner, stopSpinner } = ctx;
+  const { interrupt, ui } = ctx;
   interrupt.reset();
   interrupt.arm();
-  startSpinner("compacting…");
+  ui.setActivity("compacting…");
   try {
     const res = await runCompact({
       store: ctx.store,
@@ -68,38 +80,37 @@ export async function doCompact(
       toolContractionRounds: ctx.toolContractionRounds,
       compactSummaryMaxChars: ctx.compactSummaryMaxChars,
     });
-    stopSpinner();
     if (!res) {
-      process.stdout.write(dim("nothing to compact") + "\n");
+      ui.write(dim("nothing to compact"));
       return;
     }
     const cost = res.costUsd !== null ? ` · ${formatUsd(res.costUsd)}` : "";
     const compressedNote = res.compressed ? " (compressed)" : "";
-    process.stdout.write(
+    ui.write(
       dim(
         `✂ compacted (${reason}): ${res.totalMessages} messages → ${res.summaryChars}-char summary${compressedNote}${cost}`,
-      ) + "\n",
+      ),
     );
     if (res.contractedTools.length > 0) {
-      process.stdout.write(
-        dim(`  contracted disused tools: ${res.contractedTools.join(", ")}`) +
-          "\n",
+      ui.write(
+        dim(`  contracted disused tools: ${res.contractedTools.join(", ")}`),
       );
     }
   } catch (err) {
-    stopSpinner();
     if (isAbort(err)) {
-      process.stdout.write("\n" + interrupted() + "\n");
+      ui.write(interrupted());
       return;
     }
     throw err;
   } finally {
     interrupt.disarm();
+    ui.setActivity(null);
   }
 }
 
 export async function doConfig(ctx: CommandContext): Promise<void> {
-  const { registry, autoCompactState, turns, store } = ctx;
+  const { registry, autoCompactState, turns, store, ui } = ctx;
+  ui.suspend();
   try {
     const what = await select({
       message: "Configure what?",
@@ -115,10 +126,11 @@ export async function doConfig(ctx: CommandContext): Promise<void> {
       ],
     });
     if (isCancel(what)) return;
-    if (what === "tools") await configTools(registry, turns, store);
-    else await configThreshold(autoCompactState);
+    if (what === "tools") await configTools(registry, turns, store, ui);
+    else await configThreshold(autoCompactState, ui);
   } finally {
-    restoreReadlineTty();
+    ui.resume();
+    ui.refresh();
   }
 }
 
@@ -126,6 +138,7 @@ async function configTools(
   registry: Registry,
   turns: TurnStats[],
   store: SessionStore,
+  ui: CommandUi,
 ): Promise<void> {
   const chosen = await multiselect({
     message:
@@ -159,11 +172,9 @@ async function configTools(
     });
     if (scope === "permanent") {
       const path = saveConfigPatch({ enabledTools: names }, process.env);
-      process.stdout.write(dim(`saved to ${path}`) + "\n");
+      ui.write(dim(`saved to ${path}`));
     }
-    process.stdout.write(
-      dim(`tools enabled: ${names.join(", ") || "(none)"}`) + "\n",
-    );
+    ui.write(dim(`tools enabled: ${names.join(", ") || "(none)"}`));
   } else {
     const scope = await select({
       message: "Prefix already established — tool changes apply next session",
@@ -174,15 +185,14 @@ async function configTools(
     });
     if (isCancel(scope) || scope === "cancel") return;
     const path = saveConfigPatch({ enabledTools: names }, process.env);
-    process.stdout.write(
-      dim(`saved to ${path} — takes effect next session`) + "\n",
-    );
+    ui.write(dim(`saved to ${path} — takes effect next session`));
   }
 }
 
-async function configThreshold(autoCompactState: {
-  value: number;
-}): Promise<void> {
+async function configThreshold(
+  autoCompactState: { value: number },
+  ui: CommandUi,
+): Promise<void> {
   const raw = await text({
     message: "Auto-compact when last request input exceeds (tokens, 0 = off)",
     initialValue: String(autoCompactState.value),
@@ -204,24 +214,21 @@ async function configThreshold(autoCompactState: {
   autoCompactState.value = value;
   if (scope === "permanent") {
     const path = saveConfigPatch({ autoCompactAtTokens: value }, process.env);
-    process.stdout.write(dim(`saved to ${path}`) + "\n");
+    ui.write(dim(`saved to ${path}`));
   }
-  process.stdout.write(
-    dim(`auto-compact: ${value === 0 ? "off" : `at ${value} tokens`}`) + "\n",
-  );
+  ui.write(dim(`auto-compact: ${value === 0 ? "off" : `at ${value} tokens`}`));
 }
 
-export function handleSlashCommand(
+export async function handleSlashCommand(
   line: string,
   ctx: CommandContext,
-): "continue" | "break" | "handled" {
+): Promise<"continue" | "break" | "handled"> {
+  const { ui } = ctx;
   if (line === "/exit" || line === "/quit") return "break";
-  if (line === "/help") process.stdout.write(renderHelpText() + "\n");
-  else if (line === "/todos")
-    process.stdout.write(todoBox(ctx.registry.todoState.todos) + "\n");
-  else if (line === "/usage")
-    process.stdout.write(usageSummary(ctx.turns) + "\n");
-  else if (line === "/compact") void doCompact("manual", ctx);
+  if (line === "/help") ui.write(renderHelpText());
+  else if (line === "/todos") ui.write(todoBox(ctx.registry.todoState.todos));
+  else if (line === "/usage") ui.write(usageSummary(ctx.turns));
+  else if (line === "/compact") await doCompact("manual", ctx);
   else if (line === "/audit") {
     const report = auditHarness({
       system: ctx.system,
@@ -235,15 +242,14 @@ export function handleSlashCommand(
         toolContractionRounds: ctx.toolContractionRounds,
       },
     });
-    process.stdout.write(formatAuditReport(report) + "\n");
-  } else if (line === "/config") void doConfig(ctx);
+    ui.write(formatAuditReport(report));
+  } else if (line === "/config") await doConfig(ctx);
   else if (line === "/mode" || line.startsWith("/mode ")) {
     const arg = line.slice("/mode".length).trim();
     ctx.mode.current = arg
       ? (parseMode(arg) ?? ctx.mode.current)
       : nextMode(ctx.mode.current);
-    process.stdout.write(modeLine(ctx.mode.current) + "\n");
-  } else
-    process.stdout.write(dim(`unknown command: ${line} (try /help)`) + "\n");
+    ui.write(modeLine(ctx.mode.current));
+  } else ui.write(dim(`unknown command: ${line} (try /help)`));
   return "handled";
 }
