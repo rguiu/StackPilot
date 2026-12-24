@@ -13,6 +13,8 @@ export interface CliArgs {
   tools?: string[];
   json: boolean;
   version: boolean;
+  audit: boolean;
+  strict: boolean;
   mode?: SessionMode;
 }
 
@@ -22,6 +24,8 @@ export function parseArgs(argv: string[]): CliArgs {
     yolo: false,
     json: false,
     version: false,
+    audit: false,
+    strict: false,
   };
   const rest = [...argv];
   while (rest.length > 0) {
@@ -53,6 +57,10 @@ export function parseArgs(argv: string[]): CliArgs {
       args.mode = parsed;
     } else if (a === "--json") {
       args.json = true;
+    } else if (a === "audit" || a === "--audit") {
+      args.audit = true;
+    } else if (a === "--strict") {
+      args.strict = true;
     } else if (a === "-v" || a === "--version") {
       args.version = true;
     } else if (!a.startsWith("-")) {

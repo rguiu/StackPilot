@@ -216,6 +216,16 @@ export async function runTurn(
     if (!assistantEvent.uuid) throw new Error("store.append returned no uuid");
     leaf = assistantEvent.uuid;
 
+    // A truncated turn is the harness's fault, not the model's: it silently
+    // ends the loop with no tool call and, for a thinking model, no text
+    // either. Say so instead of letting the user re-prompt into the same wall.
+    if (result.stopReason === "max_tokens") {
+      stats.notes.push(
+        `response hit the ${deps.config.maxTokens}-token output cap and was ` +
+          `truncated; raise maxTokens in ~/.stackpilot/config.toml`,
+      );
+    }
+
     const uses = toolUses(result.content);
     if (result.stopReason !== "tool_use" || uses.length === 0) break;
 

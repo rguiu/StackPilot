@@ -6,6 +6,7 @@
 //   stackpilot -p "…"          one turn, print result, exit
 //   stackpilot --yolo          skip permission prompts
 //   stackpilot --model <id>    override model
+//   stackpilot audit           static harness audit (no API call)
 
 import { homedir } from "node:os";
 import process from "node:process";
@@ -28,6 +29,7 @@ import { runHook, logHookResult } from "../core/hooks.js";
 import { openMemoryDb, storeSessionMeta } from "../tools/memory.js";
 import type { SessionState } from "../core/policies.js";
 import { parseArgs, versionString } from "./args.js";
+import { runAudit } from "./audit.js";
 import { openStore, pickSession } from "./session.js";
 import type { RunDeps } from "./io.js";
 import { runHeadless, runRepl } from "./io.js";
@@ -132,6 +134,10 @@ async function main(): Promise<void> {
     process.stdout.write(versionString() + "\n");
     return;
   }
+  if (args.audit) {
+    process.exitCode = runAudit(args);
+    return;
+  }
 
   const {
     appConfig,
@@ -145,6 +151,10 @@ async function main(): Promise<void> {
   const resolvedStore = await (store instanceof Promise
     ? store
     : Promise.resolve(store));
+  // Report the conversation id on every request so a local proxy attributes
+  // the whole session (including subagents, which share this config) to one
+  // trace instead of an idle-timeout bucket.
+  config.sessionId = resolvedStore.sessionId;
   const skills = discoverSkills(homedir(), findGitRoot(cwd));
   const memoryDb = openMemoryDb(homedir());
   const sessionState: SessionState = {
@@ -170,6 +180,10 @@ async function main(): Promise<void> {
     formatAvailableSkills(skills),
     getGitContext(cwd),
     registry.deferredTools(),
+    {
+      maxIterations: appConfig.maxIterations,
+      autoCompactAtTokens: appConfig.autoCompactAtTokens,
+    },
   );
   const ledger = new CacheLedger();
   const hooks = appConfig.hooks;

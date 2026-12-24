@@ -5,8 +5,10 @@ export function createSearchMemoryTool(db: Database.Database): ToolDef {
   return {
     name: "SearchMemory",
     description:
-      "Search past sessions by keyword (FTS over prompts, CWDs, branches). " +
-      "Returns matching session IDs, first prompts, and timestamps.",
+      "Search the local session metadata index by keyword (first prompt, " +
+      "cwd, branch). Returns session IDs, first prompts, and timestamps. Use " +
+      "SearchHistory for raw transcript content, or SearchFiles to find " +
+      "sessions that touched a file.",
     runPermitless: true,
     inputSchema: {
       type: "object",
@@ -77,8 +79,8 @@ export function createSearchFilesTool(db: Database.Database): ToolDef {
   return {
     name: "SearchFiles",
     description:
-      "Find sessions that read or wrote a specific file path. Use to find " +
-      "past work on a particular file.",
+      "Find sessions in the local metadata index that read or wrote a file " +
+      "path. Use SearchMemory for keyword search.",
     runPermitless: true,
     inputSchema: {
       type: "object",

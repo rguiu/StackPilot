@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatAge,
   permissionLabel,
+  richToolOutput,
   statsLine,
   toolEndLine,
   toolStartLine,
@@ -108,5 +109,39 @@ describe("formatAge", () => {
     [49 * 3_600_000, "2d ago"],
   ])("%d ms → %s", (ms, expected) => {
     expect(formatAge(ms)).toBe(expected);
+  });
+});
+
+describe("richToolOutput", () => {
+  it("collapses long Bash output to a short summary", () => {
+    const out = richToolOutput(
+      "Bash",
+      Array.from({ length: 20 }, (_, i) => `l${i + 1}`).join("\n"),
+      false,
+    );
+    expect(out.split("\n").length).toBeLessThanOrEqual(6);
+    expect(out).toContain("more lines");
+  });
+
+  it("strips carriage-return progress updates", () => {
+    const out = richToolOutput("Bash", "10%\r50%\r100%", false);
+    expect(out).toContain("100%");
+    expect(out).not.toContain("10%");
+  });
+
+  it("summarises Write results on one line", () => {
+    const out = richToolOutput("Write", "wrote 1 file", false);
+    expect(out).toContain("✓");
+    expect(out.split("\n")).toHaveLength(1);
+  });
+
+  it("marks errors without dumping the whole output", () => {
+    const out = richToolOutput(
+      "Bash",
+      Array.from({ length: 20 }, () => "boom").join("\n"),
+      true,
+    );
+    expect(out).toContain("✗");
+    expect(out.split("\n").length).toBeLessThanOrEqual(6);
   });
 });

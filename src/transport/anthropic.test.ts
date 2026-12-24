@@ -6,7 +6,53 @@ import {
   isRetryable,
   parseRetryAfter,
   DEFAULT_RETRY,
+  requestHeaders,
 } from "./anthropic.js";
+import type { TransportConfig } from "./stream.js";
+
+function cfg(overrides: Partial<TransportConfig> = {}): TransportConfig {
+  return {
+    baseUrl: "http://127.0.0.1:11434",
+    apiKey: "k",
+    model: "m",
+    maxTokens: 8192,
+    ...overrides,
+  };
+}
+
+describe("requestHeaders", () => {
+  it("identifies the client and the session to a local proxy", () => {
+    const h = requestHeaders(cfg({ sessionId: "ses_abc123" }));
+    expect(h["x-aap-client"]).toBe("stackpilot");
+    expect(h["x-stackpilot-session"]).toBe("ses_abc123");
+    expect(h["user-agent"]).toMatch(/^stackpilot\//);
+  });
+
+  it("omits the session header when there is no session", () => {
+    expect(requestHeaders(cfg())["x-stackpilot-session"]).toBeUndefined();
+  });
+
+  it("sends x-api-key by default", () => {
+    const h = requestHeaders(cfg({ apiKey: "sk-ant-1" }));
+    expect(h["x-api-key"]).toBe("sk-ant-1");
+    expect(h.authorization).toBeUndefined();
+  });
+
+  it("sends a bearer when only a token is configured", () => {
+    const h = requestHeaders(cfg({ apiKey: "", authToken: "oauth-token-1" }));
+    expect(h.authorization).toBe("Bearer oauth-token-1");
+    expect(h["x-api-key"]).toBeUndefined();
+  });
+
+  it("adds the extended-cache beta only for the 1h TTL", () => {
+    expect(
+      requestHeaders(cfg({ cacheTtl: "5m" }))["anthropic-beta"],
+    ).toBeUndefined();
+    expect(requestHeaders(cfg({ cacheTtl: "1h" }))["anthropic-beta"]).toContain(
+      "extended-cache-ttl",
+    );
+  });
+});
 
 describe("ApiError", () => {
   it("includes status and body in the message", () => {

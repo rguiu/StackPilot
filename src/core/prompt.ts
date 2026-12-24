@@ -8,6 +8,11 @@ export interface GitContext {
   recentCommits: string;
 }
 
+export interface ResourceSignals {
+  maxIterations?: number;
+  autoCompactAtTokens?: number;
+}
+
 function execGit(args: string[], cwd: string): string {
   try {
     return execFileSync("git", args, { cwd, encoding: "utf8" }).trimEnd();
@@ -59,6 +64,7 @@ export function buildSystemPrompt(
   skillsText: string,
   gitCtx: GitContext | null,
   deferredTools: { name: string; description: string }[] = [],
+  resources?: ResourceSignals,
 ): string {
   const sections: string[] = [];
 
@@ -97,26 +103,37 @@ export function buildSystemPrompt(
     "- If you discover unexpected files, branches, or config, investigate before deleting.",
     "- When in doubt about whether to keep something, move it aside rather than delete it.",
     "",
-    "# Debugging",
-    "- Reproduce before you diagnose. When a bug has an observable failure (a failing test, an error, a wrong output), run it first to see the actual symptom — don't reason from the code alone.",
-    "- Let the reproduction, not a hunch, point at the cause. A quick failing run usually localises the fault faster than reading many files speculatively.",
-    "- Don't edit code to test a theory. Confirm the root cause first (via a reproduction, a log, or a targeted read), then make the fix. A speculative edit that 'might help' costs a full verify cycle and muddies the diff.",
-    "- Once you have a fix, re-run the same reproduction to confirm it's resolved, then check the blast radius of your change.",
+    "# Verification",
+    "- For a bug with an observable failure, reproduce it before diagnosing.",
+    '- Know what "done" means before you start. Verify the finished result against it and report the exact failing check.',
     "",
     "# Tool usage",
     "- Read before you write. Never guess file contents.",
-    "- Use Glob to find files by name or pattern — it replaces 'find', 'ls', and 'locate'. Never use Bash to list or search for files by name.",
-    "- Use Grep to search file contents by regex — it replaces 'grep' and 'rg'.",
-    "- Prefer Read, Write, Edit, and Patch over shell commands for file operations.",
-    "- Use dedicated tools before Bash: Glob for file discovery, Grep for content search, Read/Write/Edit for file I/O.",
     "- Make independent tool calls in parallel to maximize efficiency.",
-    "- If one operation must complete before another, run them sequentially.",
     "- Keep answers short; this is a CLI.",
     "- When referencing code, use the pattern file_path:line_number.",
-    "- For broad exploration or research needing more than 3 queries, use Agent with subagent_type=explore.",
-    "- Use Agent for focused tasks that would bloat the main conversation.",
     "- Subagent results are text-only — delegate research, don't duplicate it.",
   );
+
+  if (resources) {
+    const lines: string[] = [];
+    if (resources.maxIterations !== undefined) {
+      lines.push(
+        `- This turn allows up to ${resources.maxIterations} tool iterations. Use what the task needs; do not stop early just because the limit is visible.`,
+      );
+    }
+    if (
+      resources.autoCompactAtTokens !== undefined &&
+      resources.autoCompactAtTokens > 0
+    ) {
+      lines.push(
+        `- The conversation compacts automatically around ${resources.autoCompactAtTokens} tokens, so long work can continue.`,
+      );
+    }
+    if (lines.length > 0) {
+      sections.push("", "# Resources", ...lines);
+    }
+  }
 
   if (deferredTools.length > 0) {
     sections.push(

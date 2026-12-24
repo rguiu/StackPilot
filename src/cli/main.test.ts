@@ -9,7 +9,15 @@ describe("parseArgs", () => {
       yolo: false,
       json: false,
       version: false,
+      audit: false,
+      strict: false,
     });
+  });
+
+  it("parses audit and strict", () => {
+    expect(parseArgs(["audit"]).audit).toBe(true);
+    expect(parseArgs(["--audit", "--strict"]).audit).toBe(true);
+    expect(parseArgs(["--audit", "--strict"]).strict).toBe(true);
   });
 
   it("parses -p / --print with a value", () => {

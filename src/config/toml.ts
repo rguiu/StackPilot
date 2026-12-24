@@ -17,7 +17,12 @@ import {
   type AppConfig,
   type ModelPricing,
 } from "./types.js";
-import { configPath, resolveConfig } from "./env.js";
+import {
+  configPath,
+  providerEnvDefaults,
+  resolveConfig,
+  type ProviderConfig,
+} from "./env.js";
 
 function readTomlFile(path: string): Record<string, unknown> | null {
   let raw: string;
@@ -170,14 +175,50 @@ function parseHooks(
   return out;
 }
 
+function parseProvider(raw: unknown, path: string): ProviderConfig {
+  if (raw === undefined) return {};
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new ConfigError(`[provider] must be a table in ${path}`);
+  }
+  const p = raw as Record<string, unknown>;
+  const out: ProviderConfig = {};
+
+  if (p.name !== undefined) {
+    if (p.name !== "anthropic" && p.name !== "bedrock" && p.name !== "ollama") {
+      throw new ConfigError(
+        `[provider].name must be "anthropic", "bedrock" or "ollama" in ${path}`,
+      );
+    }
+    out.name = p.name;
+  }
+
+  for (const field of ["baseUrl", "model", "authToken", "apiKey"] as const) {
+    const value = p[field];
+    if (value === undefined) continue;
+    if (typeof value !== "string" || value.length === 0) {
+      throw new ConfigError(
+        `[provider].${field} must be a non-empty string in ${path}`,
+      );
+    }
+    out[field] = value;
+  }
+
+  return out;
+}
+
 export function loadAppConfig(
   env: NodeJS.ProcessEnv,
-  overrides: { model?: string } = {},
+  overrides: { model?: string; requireApiKey?: boolean } = {},
   home: string = homedir(),
 ): AppConfig {
-  const transport = resolveConfig(env, overrides, home);
   const path = configPath(env, home);
   const file = readTomlFile(path) ?? {};
+  const transport = resolveConfig(
+    env,
+    overrides,
+    home,
+    providerEnvDefaults(parseProvider(file.provider, path)),
+  );
 
   const autoRaw = file.autoCompactAtTokens;
   const autoCompactAtTokens =
@@ -190,6 +231,17 @@ export function loadAppConfig(
 
   const retryOverride = parseRetry(file.retry, path);
   if (retryOverride) transport.retry = retryOverride;
+
+  // Output cap per response. Models that think before acting spend this budget
+  // on reasoning too, so a reply can be cut off mid-thought with no tool call
+  // and no text (observed with deepseek via Ollama at 8192).
+  if (file.maxTokens !== undefined) {
+    const maxTokens = asFiniteNumber(file.maxTokens, "maxTokens");
+    if (maxTokens < 1) {
+      throw new ConfigError("maxTokens must be >= 1");
+    }
+    transport.maxTokens = maxTokens;
+  }
 
   if (typeof file.cheapModel === "string" && file.cheapModel.length > 0) {
     transport.cheapModel = file.cheapModel;

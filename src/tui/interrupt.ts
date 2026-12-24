@@ -60,13 +60,17 @@ export class ModeController {
     process.stdin.on("keypress", this.onKeypress);
   }
 
+  // Symmetric with arm(): the listener must come off here. Leaving it on and
+  // only flipping the flag leaks one listener per prompt, which trips
+  // MaxListenersExceededWarning after ten turns.
   disarm(): void {
+    if (!this.active) return;
     this.active = false;
+    process.stdin.off("keypress", this.onKeypress);
   }
 
   dispose(): void {
-    this.active = false;
-    process.stdin.off("keypress", this.onKeypress);
+    this.disarm();
   }
 }
 

@@ -32,11 +32,15 @@ export const DEFAULT_RETRY: RetryConfig = {
   maxDelayMs: 30_000,
 };
 
-export type Provider = "anthropic" | "bedrock";
+export type Provider = "anthropic" | "bedrock" | "openai";
 
 export interface TransportConfig {
   baseUrl: string;
   apiKey: string;
+  // Bearer credential for gateways that authenticate with Authorization
+  // instead of x-api-key (OAuth tokens, a proxy's ANTHROPIC_AUTH_TOKEN). Used
+  // only when apiKey is empty, and never on the Bedrock path.
+  authToken?: string;
   model: string;
   maxTokens: number;
   cheapModel?: string;
@@ -56,6 +60,10 @@ export interface TransportConfig {
   // AWS region, for native (direct-to-AWS) Bedrock SigV4 signing. Unused when
   // baseUrl points at a proxy that signs for us.
   region?: string;
+  // Conversation id reported to a local observability proxy (aap) so traces
+  // are attributed per session instead of per idle-timeout bucket. Subagents
+  // inherit it on purpose: they belong to the parent conversation.
+  sessionId?: string;
 }
 
 export interface MessagesRequest {

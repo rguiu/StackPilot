@@ -58,12 +58,41 @@ describe("buildSystemPrompt", () => {
     expect(prompt).not.toContain("Coding conventions");
   });
 
-  it("includes tool usage guidance", () => {
+  it("keeps high-value tool guidance without routing rules", () => {
     const prompt = buildSystemPrompt(cwd, model, "", "", null);
     expect(prompt).toContain("Tool usage");
-    expect(prompt).toContain("Glob for file discovery");
-    expect(prompt).toContain("Grep for content search");
-    expect(prompt).toContain("Agent with subagent_type=explore");
+    expect(prompt).toContain("Read before you write");
+    expect(prompt).toContain("Make independent tool calls in parallel");
+    expect(prompt).toContain("Subagent results are text-only");
+    expect(prompt).not.toContain("Glob for file discovery");
+    expect(prompt).not.toContain("Agent with subagent_type=explore");
+  });
+
+  it("uses completion criteria instead of a debugging ritual", () => {
+    const prompt = buildSystemPrompt(cwd, model, "", "", null);
+    expect(prompt).toContain("Verification");
+    expect(prompt).toContain('Know what "done" means');
+    expect(prompt).toContain("reproduce it before diagnosing");
+    expect(prompt).not.toContain("Reproduce before you diagnose");
+    expect(prompt).not.toContain("blast radius of your change");
+  });
+
+  it("includes resource signals when provided", () => {
+    const prompt = buildSystemPrompt(cwd, model, "", "", null, [], {
+      maxIterations: 200,
+      autoCompactAtTokens: 160000,
+    });
+    expect(prompt).toContain("Resources");
+    expect(prompt).toContain("200 tool iterations");
+    expect(prompt).toContain("160000 tokens");
+    expect(prompt).toContain("do not stop early");
+  });
+
+  it("omits resource signals when there is nothing to show", () => {
+    const prompt = buildSystemPrompt(cwd, model, "", "", null, [], {
+      autoCompactAtTokens: 0,
+    });
+    expect(prompt).not.toContain("# Resources");
   });
 
   it("includes instructions section when provided", () => {

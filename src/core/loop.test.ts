@@ -388,3 +388,49 @@ describe("runTurn tool_use/tool_result invariant", () => {
     expect(all).toContain("tool disabled for this session: Bash");
   });
 });
+
+describe("output cap", () => {
+  it("notes a truncated turn instead of ending silently", async () => {
+    const store = SessionStore.create("/fake/cwd", home);
+    const deps: TurnDeps = {
+      cwd: "/fake/cwd",
+      store,
+      registry: createRegistry(),
+      config,
+      system: "test",
+      maxIterations: 5,
+      io: silentIO(() => Promise.resolve({ allowed: true })),
+      // A thinking model that spends the whole budget on reasoning: no text,
+      // no tool call, stop_reason max_tokens.
+      stream: async () => ({
+        content: [{ type: "thinking", thinking: "still reasoning" }],
+        stopReason: "max_tokens",
+        usage: { input_tokens: 10, output_tokens: 100 },
+        model: "test-model",
+      }),
+    };
+
+    const stats = await runTurn(deps, "write the report");
+
+    expect(stats.notes.some((n) => n.includes("output cap"))).toBe(true);
+    expect(stats.notes.some((n) => n.includes("truncated"))).toBe(true);
+  });
+
+  it("stays quiet when the turn ends normally", async () => {
+    const store = SessionStore.create("/fake/cwd", home);
+    const deps: TurnDeps = {
+      cwd: "/fake/cwd",
+      store,
+      registry: createRegistry(),
+      config,
+      system: "test",
+      maxIterations: 5,
+      io: silentIO(() => Promise.resolve({ allowed: true })),
+      stream: async () => textResponse("done"),
+    };
+
+    const stats = await runTurn(deps, "do something");
+
+    expect(stats.notes.some((n) => n.includes("output cap"))).toBe(false);
+  });
+});

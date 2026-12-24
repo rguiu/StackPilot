@@ -57,6 +57,9 @@ stackpilot --yolo
 # JSON output (for scripting)
 stackpilot -p "explain cache.ts" --json
 
+# Static harness audit: prompt, tools, budgets (no API call)
+stackpilot audit
+
 # Print version + build commit (handy for spotting a stale global link)
 stackpilot --version
 ```
@@ -66,6 +69,69 @@ stackpilot --version
 > rebuild, run `npm run dev -- -p "…"` (executes `src/` through tsx).
 > `stackpilot --version` prints the git commit the running binary was built
 > from — if it doesn't match your checkout's HEAD, re-run `npm run build`.
+
+### Choosing a backend
+
+`~/.stackpilot/config.toml` can name the backend, so a bare `stackpilot` runs
+without any exports:
+
+```toml
+[provider]
+name = "ollama"                        # anthropic | bedrock | ollama
+model = "deepseek-v4.1-flash:cloud"
+```
+
+Precedence, lowest first: the `env` block of `~/.claude/settings.json`, then the
+`[provider]` table, then your shell environment. An explicit
+`ANTHROPIC_BASE_URL=... stackpilot` or `--model` still wins for a one-off.
+
+`name = "ollama"` needs no credential — Ollama ignores auth, but the transport
+has to send one to start, so a placeholder is used. Ollama 0.40+ serves the
+Anthropic Messages API directly, so there is no translation layer in between.
+
+Two things worth setting for a local proxy:
+
+```toml
+maxTokens = 32000                        # thinking models need room
+[provider]
+baseUrl = "http://127.0.0.1:8080/ollama" # written by `aap route --write stackpilot`
+```
+
+`maxTokens` is the per-response output budget. A verbose reasoning model can
+spend the whole 8192 default on thinking and get cut off before it emits a tool
+call; the truncated turn is now noted in the session line instead of ending
+silently.
+
+Every request carries `x-stackpilot-session` with the conversation id, so a
+profiling proxy such as aap attributes a run — and its subagents — to one trace
+without a session id in the URL. `aap route --write stackpilot` writes the
+`[provider]` block above for you.
+
+#### OpenAI-compatible backends
+
+The `[provider]` table above drives the Messages API. For a server that speaks
+only OpenAI's `/chat/completions` — OpenAI, DeepSeek, Groq, LM Studio, vLLM,
+OpenRouter, or a proxy's `/openai` and `/deepseek` routes — select the OpenAI
+transport instead:
+
+```bash
+export STACKPILOT_PROVIDER=openai          # or "ollama" to read OLLAMA_BASE_URL
+export OPENAI_BASE_URL=http://127.0.0.1:11434/v1
+export STACKPILOT_MODEL=deepseek-v4.1-flash:cloud
+stackpilot
+```
+
+With no credential at all and an `OLLAMA_BASE_URL` in the environment, this
+transport is selected automatically, so a machine without an Anthropic key still
+starts. `OPENAI_BASE_URL` alone does not select it — tooling sets that variable
+for unrelated reasons — so a gateway is always explicit. `OLLAMA_API_KEY` /
+`OPENAI_API_KEY` are optional and are sent as `Authorization: Bearer …` when
+set. Tool calls, streaming, reasoning blocks and provider-reported cached tokens
+are supported.
+
+The local Ollama daemon (0.40+) accepts both shapes. Prefer the `[provider]`
+route above for it: the Messages API path keeps `cache_control` markers intact,
+which the OpenAI mapping cannot express.
 
 ### Amazon Bedrock
 
@@ -148,6 +214,20 @@ verifies them after. Dollar cost meter with configurable pricing tables
 (cross-validated against the aap proxy). 3 of 4 Anthropic cache breakpoints
 used — static rules, dynamic instructions, moving messages.
 
+### Harness audit
+
+`stackpilot audit` assembles the same prompt, tool metadata, instructions, and
+config a real session uses, then reports static findings: effort boosters,
+verification rituals, prescribed delegation, duplicated tool guidance, prompt
+and schema size, hidden budgets, overlapping tools, and missing resource
+signals. `--json` emits the metrics + findings for a baseline diff;
+`--strict` exits non-zero on high-severity findings. `/audit` runs the same
+checks against the live session.
+
+The companion smoke suite (`npm run eval`) runs real tasks through the CLI and
+records pass/fail, cost, and tokens. See [evals/README.md](evals/README.md) for
+the baseline workflow.
+
 ### Context policies
 
 - **Tool-result paging:** truncates long outputs in the stack, stores full
@@ -190,20 +270,21 @@ Thinking budget pass-through for Sonnet/Opus.
 
 ## Slash commands
 
-| Command          | Action                                  |
-| ---------------- | --------------------------------------- |
-| `/help`          | Show help                               |
-| `/todos`         | Show task list                          |
-| `/usage`         | Show turn stats                         |
-| `/compact`       | Manual compaction                       |
-| `/config`        | Configure tools, auto-compact threshold |
-| `/exit`, `/quit` | Exit                                    |
+| Command          | Action                                        |
+| ---------------- | --------------------------------------------- |
+| `/help`          | Show help                                     |
+| `/todos`         | Show task list                                |
+| `/usage`         | Show turn stats                               |
+| `/audit`         | Static harness check (prompt, tools, budgets) |
+| `/compact`       | Manual compaction                             |
+| `/config`        | Configure tools, auto-compact threshold       |
+| `/exit`, `/quit` | Exit                                          |
 
 ## Architecture
 
 ```
 src/
-├── cli/main.ts          Entry point (REPL, -p, -c, --yolo, --json)
+├── cli/main.ts          Entry point (REPL, -p, -c, --yolo, --json, audit)
 ├── config.ts            Env + TOML config resolution
 ├── core/
 │   ├── loop.ts          Turn orchestration (request→tool→request)
@@ -215,6 +296,7 @@ src/
 │   ├── cost.ts          Dollar cost computation
 │   ├── hooks.ts         Hook runner (pre/post tool, session)
 │   ├── policies.ts      Context policies (paging, dedup, eviction)
+│   ├── audit.ts         Static harness audit rules
 │   └── subagent.ts      Isolated subagent turn loop
 ├── session/
 │   ├── events.ts        SessionEvent types + validation
@@ -247,9 +329,11 @@ src/
 ```bash
 npm install
 npm run typecheck       # tsc --noEmit
-npm run test            # vitest run (90 tests)
+npm run test            # vitest run
 npm run lint            # eslint
 npm run format:check    # prettier --check
+npm run audit           # static harness audit
+npm run eval            # smoke eval suite (real API calls)
 ```
 
 Requires Node >= 20. ESM, strict mode. Runtime deps: `@clack/prompts`, `smol-toml`, `better-sqlite3`.
@@ -260,4 +344,6 @@ Requires Node >= 20. ESM, strict mode. Runtime deps: `@clack/prompts`, `smol-tom
 - [IMPLEMENTATION.md](docs/IMPLEMENTATION.md) — architecture reference
 - [CHANGELOG.md](docs/CHANGELOG.md) — chronological feature log
 - [OPTIMIZATION_IDEAS.md](docs/OPTIMIZATION_IDEAS.md) — cache/tool/provider ideas
+- [HARNESS_IDEAS.md](docs/HARNESS_IDEAS.md) — ideas from Anthropic's engineering writing
+- [evals/README.md](evals/README.md) — smoke suite and baseline workflow
 - [docs/protocol/](docs/protocol/) — Claude Code wire behavior analysis

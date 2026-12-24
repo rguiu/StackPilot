@@ -5,6 +5,7 @@ import { createInterface } from "node:readline/promises";
 import process from "node:process";
 import { execShellPassthrough } from "../util/shell-exec.js";
 import { SPINNER_FRAMES, cyan, dim } from "./ansi.js";
+import { Transcript } from "./screen.js";
 import { MarkdownRenderer } from "./markdown.js";
 import { InterruptController, ModeController, isAbort } from "./interrupt.js";
 import { handleSlashCommand, type CommandContext } from "./commands.js";
@@ -86,6 +87,7 @@ export async function runApp(deps: AppDeps): Promise<void> {
   const sessionAllow = new Set<string>();
   const ledger = new CacheLedger();
   const md = new MarkdownRenderer();
+  const transcript = new Transcript(process.stdout);
   let streamedAnything = false;
   const prewarmIdleMs = deps.cachePrewarmIdleMs ?? 0;
   // Timestamp of the last completed turn; drives the idle cache keep-alive.
@@ -115,23 +117,23 @@ export async function runApp(deps: AppDeps): Promise<void> {
       if (!streamedAnything) {
         stopSpinner();
         streamedAnything = true;
-        process.stdout.write("\n");
       }
       const rendered = md.push(delta);
-      if (rendered.length > 0) process.stdout.write(rendered + "\n");
+      if (rendered.length > 0) transcript.write(rendered);
     },
     onToolStart: (name, input) => {
       stopSpinner();
       const flushed = md.flush();
-      if (flushed.length > 0) process.stdout.write(flushed + "\n");
+      if (flushed.length > 0) transcript.write(flushed);
       md.reset();
-      process.stdout.write(`\n${toolStartLine(name, input)}\n`);
+      transcript.blank();
+      transcript.write(toolStartLine(name, input));
       streamedAnything = false;
       startSpinner("running…");
     },
     onToolEnd: (name, output, isError) => {
       stopSpinner();
-      process.stdout.write(`${richToolOutput(name, output, isError)}\n`);
+      transcript.write(richToolOutput(name, output, isError));
       startSpinner("thinking…");
     },
     permit: async (name, input) => {
@@ -200,27 +202,20 @@ export async function runApp(deps: AppDeps): Promise<void> {
 
   const totalCost = turns.reduce((sum, t) => sum + (t.costUsd ?? 0), 0);
   const costStr = pricing ? ` ${formatUsd(totalCost)}` : "";
-  process.stdout.write(
+  transcript.write(
     [
       `${cyan("stackpilot")} ${dim("·")} ${config.model} ${dim("·")} session ${store.sessionId.slice(0, 8)}`,
       dim(`cwd ${deps.cwd}${costStr}`),
       dim(
         "esc interrupts · tab switches mode · ! for shell · /help for commands",
       ),
-      "",
     ].join("\n"),
   );
 
   try {
     for (;;) {
-      if (turns.length > 0) {
-        const last = turns[turns.length - 1];
-        if (last) process.stdout.write("\n");
-      } else {
-        process.stdout.write("\n");
-      }
-
-      process.stdout.write(modeLine(mode.current) + "\n");
+      transcript.blank();
+      transcript.write(modeLine(mode.current));
       let line: string;
       modeCtl.arm();
       try {
@@ -281,16 +276,18 @@ export async function runApp(deps: AppDeps): Promise<void> {
         turns.push(stats);
         stopSpinner();
         const flushed = md.flush();
-        if (flushed.length > 0) process.stdout.write(flushed + "\n");
-        process.stdout.write("\n" + statsLine(stats) + "\n");
+        if (flushed.length > 0) transcript.write(flushed);
+        transcript.blank();
+        transcript.write(statsLine(stats));
         for (const note of stats.notes) {
-          process.stdout.write(dim(`⚠ ${note}`) + "\n");
+          transcript.write(dim(`⚠ ${note}`));
         }
       } catch (err) {
         stopSpinner();
         md.reset();
         if (isAbort(err)) {
-          process.stdout.write("\n" + interrupted() + "\n");
+          transcript.blank();
+          transcript.write(interrupted());
         } else {
           interrupt.disarm();
           rl.close();
@@ -302,9 +299,8 @@ export async function runApp(deps: AppDeps): Promise<void> {
       }
     }
 
-    process.stdout.write(
-      "\n" + dim(`session ${store.sessionId} saved · resume with -c`) + "\n",
-    );
+    transcript.blank();
+    transcript.write(dim(`session ${store.sessionId} saved · resume with -c`));
   } finally {
     interrupt.disarm();
     modeCtl.dispose();
