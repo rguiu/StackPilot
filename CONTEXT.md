@@ -6,18 +6,20 @@
 > [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md). This file records only the
 > recent work, the decisions taken while doing it, and what is unfinished.
 >
-> Last updated: 2026-12-24, at `main` = `6d1fa6c`.
+> Last updated: 2026-12-24, at `main` = `6d1fa6c`; `feat/tui-sidebar` open as
+> **PR #27**.
 
 ## Where the tree is
 
-| Ref                | Commit    | State                                           |
-| ------------------ | --------- | ----------------------------------------------- |
-| `main`             | `6d1fa6c` | merge of PR #26, CI green                       |
-| `feat/tui-sidebar` | `5adbf97` | 1 commit ahead of `main`, pushed, **no PR yet** |
+| Ref                | Commit    | State                                    |
+| ------------------ | --------- | ---------------------------------------- |
+| `main`             | `6d1fa6c` | merge of PR #26, CI green                |
+| `feat/tui-sidebar` | `34c4979` | ahead of `main`, pushed, **PR #27 open** |
 
 PR #26 ("Consolidated pending work") merged the nine stacked PRs #18–#25 into
 `main` in one go; #18–#25 are closed and their content is verified present
-(every branch tip was an ancestor of the merge). The only PR still open is
+(every branch tip was an ancestor of the merge). Two PRs are now open:
+**#27 `feat/tui-sidebar`** (the full-screen TUI described below) and
 **#17 `feat/codemode` (draft)**, deliberately excluded: it is a separate POC
 lineage whose tree already carries its own copy of `src/transport/openai.ts`
 (from `d16f130`), so it needs a rebase/dedup against `main`, not a merge.
@@ -115,8 +117,9 @@ frame — no network call happens until a turn starts.
 
 ## Unfinished
 
-- **No PR for `feat/tui-sidebar`.** `main` is now a clean base; the diff is the
-  TUI commit only (the branch used to be stacked on `review/all-pending`).
+- **PR #27 `feat/tui-sidebar` is open, awaiting CI/review.** `main` was a clean
+  base before it; the diff is the TUI commit plus these docs (the branch used to
+  be stacked on `review/all-pending`).
 - **#17 needs a rebase/dedup** before it can land (see above).
 - **README's `### TUI` section** describes the old inline readline UI. Updated
   to the full-screen panes in the same commit as this file — keep it in sync.
